@@ -32,16 +32,26 @@ import { createVisibleInterval } from './useVisibleInterval.js'
 export type GatewayReachability = 'unknown' | 'reachable' | 'unreachable'
 
 const online = ref(true)
+const queuePaused = ref(false)
 const gateway = ref<GatewayReachability>('unknown')
 const gatewayUrl = ref('')
+const admissionFallback = ref(false)
+const admissionFallbackReason = ref<string | null>(null)
 const lastChecked = ref<number>(Date.now())
 let started = false
 
 async function probe(): Promise<boolean> {
   try {
     const res = await fetch('/api/health', { method: 'GET', cache: 'no-store' })
-    return res.ok
+    if (!res.ok) {
+      queuePaused.value = false
+      return false
+    }
+    const body = await res.json().catch(() => null) as { queue?: { paused?: unknown } } | null
+    queuePaused.value = body?.queue?.paused === true
+    return true
   } catch {
+    queuePaused.value = false
     return false
   }
 }
@@ -49,12 +59,28 @@ async function probe(): Promise<boolean> {
 async function probeGateway(): Promise<void> {
   try {
     const res = await fetch('/api/gateway/status', { method: 'GET', cache: 'no-store' })
-    if (!res.ok) { gateway.value = 'unknown'; return }
-    const body = await res.json() as { reachable?: unknown; url?: unknown }
+    if (!res.ok) {
+      gateway.value = 'unknown'
+      admissionFallback.value = false
+      admissionFallbackReason.value = null
+      return
+    }
+    const body = await res.json() as {
+      reachable?: unknown
+      url?: unknown
+      admissionFallback?: unknown
+      admissionFallbackReason?: unknown
+    }
     gateway.value = body?.reachable === true ? 'reachable' : body?.reachable === false ? 'unreachable' : 'unknown'
     if (typeof body?.url === 'string') gatewayUrl.value = body.url
+    admissionFallback.value = body?.admissionFallback === true
+    admissionFallbackReason.value = admissionFallback.value && typeof body?.admissionFallbackReason === 'string'
+      ? body.admissionFallbackReason
+      : null
   } catch {
     gateway.value = 'unknown'
+    admissionFallback.value = false
+    admissionFallbackReason.value = null
   }
 }
 
@@ -62,7 +88,11 @@ async function refresh() {
   // navigator.onLine is intentionally NOT consulted (see file header).
   online.value = await probe()
   if (online.value) await probeGateway()
-  else gateway.value = 'unknown'
+  else {
+    gateway.value = 'unknown'
+    admissionFallback.value = false
+    admissionFallbackReason.value = null
+  }
   lastChecked.value = Date.now()
 }
 
@@ -85,8 +115,11 @@ export function useNetworkStatus() {
 
   return {
     online: readonly(online),
+    queuePaused: readonly(queuePaused),
     gateway: readonly(gateway),
     gatewayUrl: readonly(gatewayUrl),
+    admissionFallback: readonly(admissionFallback),
+    admissionFallbackReason: readonly(admissionFallbackReason),
     lastChecked: readonly(lastChecked),
     refresh,
   }
@@ -116,7 +149,7 @@ export function connectionStatus(engineOnline: boolean, gateway: GatewayReachabi
     return {
       tone: 'offline',
       label: gatewayUrl ? `Gateway not reachable at ${gatewayUrl}` : 'Gateway not reachable',
-      hint: 'Open the Gateway app on that Mac, or change the address in Settings → Connections. AI work cannot start until it answers; this updates by itself.',
+      hint: 'Open the Gateway app (Gateway Studio KH) on that Mac, or change the address in Settings → Connections. AI work cannot start until it answers; this updates by itself.',
     }
   }
   if (gateway === 'reachable') return { tone: 'online', label: 'Gateway connected', hint: '' }
@@ -125,10 +158,13 @@ export function connectionStatus(engineOnline: boolean, gateway: GatewayReachabi
 
 /** The shared status sentence plus "is the Gateway down?", for any component that shows it. */
 export function useConnectionStatus() {
-  const { online, gateway, gatewayUrl, refresh } = useNetworkStatus()
+  const { online, queuePaused, gateway, gatewayUrl, admissionFallback, admissionFallbackReason, refresh } = useNetworkStatus()
   return {
     connection: computed(() => connectionStatus(online.value, gateway.value, gatewayUrl.value)),
     gatewayDown: computed(() => online.value && gateway.value === 'unreachable'),
+    queuePaused,
+    admissionFallback,
+    admissionFallbackReason,
     refresh,
   }
 }

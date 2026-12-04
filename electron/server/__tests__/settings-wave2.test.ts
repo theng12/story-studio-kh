@@ -225,8 +225,15 @@ describe('Settings Wave 2 regressions', () => {
           .send({ apiKey: key })
         assert.equal(probeRes.status, 200)
         assert.equal(probeRes.body.valid, true)
+        assert.match(probeRes.body.message || '', /Gateway Studio KH/)
         assert.equal(probeRes.body.usage_available, false)
         assert.ok(maxConcurrent > 1, `expected parallel probes, saw maxConcurrent=${maxConcurrent}`)
+
+        // GET /app-settings/genstudio exposes url_source ('saved' when explicitly set).
+        const genstudioGet = await request(app).get('/api/app-settings/genstudio')
+        assert.equal(genstudioGet.status, 200)
+        assert.equal(genstudioGet.body.url, mock.url)
+        assert.equal(genstudioGet.body.url_source, 'saved')
 
         // Trigger SAFE_FALLBACK on account overview failure and inspect /api/gateway/status.
         await refreshGenStudioAdmission(key)

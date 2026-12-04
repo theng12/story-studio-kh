@@ -14,7 +14,7 @@
     <PageTitle
       eyebrow="This Mac"
       title="Settings"
-      description="Defaults and connections for the Mac running Story Studio. Changes are saved when you press Save in each section."
+      description="Defaults and connections for the Mac running Story Studio KH. Changes are saved when you press Save in each section."
     />
 
     <nav class="settings-section-links" aria-label="Settings sections">

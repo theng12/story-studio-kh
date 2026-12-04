@@ -193,18 +193,34 @@ describe('useNetworkStatus', () => {
   })
 
   test('reports the Gateway separately: a running engine with a stopped Gateway is not "online"', async () => {
-    const { online, gateway, gatewayUrl, refresh } = useNetworkStatus()
+    const { online, queuePaused, gateway, gatewayUrl, admissionFallback, admissionFallbackReason, refresh } = useNetworkStatus()
     handler = url => url === '/api/gateway/status'
-      ? { ok: true, body: { reachable: false, url: 'http://127.0.0.1:8787' } }
-      : { ok: true }
+      ? {
+          ok: true,
+          body: {
+            reachable: false,
+            url: 'http://127.0.0.1:8787',
+            admissionFallback: true,
+            admissionFallbackReason: 'Could not verify capacity; throttling submissions to 1 concurrent / 5 per minute.',
+          },
+        }
+      : { ok: true, body: { status: 'ok', queue: { paused: true } } }
     await refresh()
     assert.equal(online.value, true)
+    assert.equal(queuePaused.value, true)
     assert.equal(gateway.value, 'unreachable')
     assert.equal(gatewayUrl.value, 'http://127.0.0.1:8787')
+    assert.equal(admissionFallback.value, true)
+    assert.match(admissionFallbackReason.value || '', /throttling submissions/)
 
-    handler = url => url === '/api/gateway/status' ? { ok: true, body: { reachable: true, url: 'http://127.0.0.1:8787' } } : { ok: true }
+    handler = url => url === '/api/gateway/status'
+      ? { ok: true, body: { reachable: true, url: 'http://127.0.0.1:8787', admissionFallback: false, admissionFallbackReason: null } }
+      : { ok: true, body: { status: 'ok', queue: { paused: false } } }
     await refresh()
     assert.equal(gateway.value, 'reachable')
+    assert.equal(queuePaused.value, false)
+    assert.equal(admissionFallback.value, false)
+    assert.equal(admissionFallbackReason.value, null)
   })
 
   test('the Gateway is "unknown", never "unreachable", when the engine itself is down or the answer is unreadable', async () => {

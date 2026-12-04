@@ -1626,10 +1626,18 @@ function readDiscoveredGatewayUrlSync(): string | null {
  * Resolution priority: explicit `genstudio_url` setting -> `~/.kh/gateway-endpoint.json`
  * (`url`) -> `DEFAULT_GENSTUDIO_URL`.
  */
-export async function getGenStudioUrl(): Promise<string> {
+export type GenStudioUrlSource = 'saved' | 'discovered' | 'default'
+
+export async function getGenStudioUrlResolution(): Promise<{ url: string; source: GenStudioUrlSource }> {
   const v = await getAppSetting(GENSTUDIO_URL_KEY)
-  if (typeof v === 'string' && v.trim()) return v.trim()
-  return (await readDiscoveredGatewayUrl()) ?? DEFAULT_GENSTUDIO_URL
+  if (typeof v === 'string' && v.trim()) return { url: v.trim(), source: 'saved' }
+  const discovered = await readDiscoveredGatewayUrl()
+  if (discovered) return { url: discovered, source: 'discovered' }
+  return { url: DEFAULT_GENSTUDIO_URL, source: 'default' }
+}
+
+export async function getGenStudioUrl(): Promise<string> {
+  return (await getGenStudioUrlResolution()).url
 }
 
 /**

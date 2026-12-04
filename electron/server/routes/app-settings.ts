@@ -22,7 +22,7 @@ import {
   revokeServerModeAutomationKey,
   getYoutubeDefaults, setYoutubeDefaults,
   getLastSeenVersion, setLastSeenVersion,
-  getGenStudioUrl, setGenStudioUrl, DEFAULT_GENSTUDIO_URL,
+  getGenStudioUrl, getGenStudioUrlResolution, setGenStudioUrl, DEFAULT_GENSTUDIO_URL,
   getPaidImageReplacementSetting, setPaidImageReplacementSetting,
   getImageRetrySetting, setImageRetrySetting,
   getRetryFailedRequestsSetting, setRetryFailedRequestsSetting,
@@ -785,7 +785,8 @@ router.delete('/app-settings/api-keys/:providerId', async (req, res) => {
 // The single externally-facing generation boundary.
 router.get('/app-settings/genstudio', async (_req, res) => {
   try {
-    res.json({ url: await getGenStudioUrl(), default_url: DEFAULT_GENSTUDIO_URL })
+    const resolved = await getGenStudioUrlResolution()
+    res.json({ url: resolved.url, default_url: DEFAULT_GENSTUDIO_URL, url_source: resolved.source })
   } catch (e: any) {
     res.status(500).json(humanizeBackendError(e, 'Failed to load Gateway setting'))
   }
@@ -817,7 +818,8 @@ router.put('/app-settings/genstudio', async (req, res) => {
   }
   try {
     await setGenStudioUrl(url)
-    res.json({ url: await getGenStudioUrl(), default_url: DEFAULT_GENSTUDIO_URL })
+    const resolved = await getGenStudioUrlResolution()
+    res.json({ url: resolved.url, default_url: DEFAULT_GENSTUDIO_URL, url_source: resolved.source })
   } catch (e: any) {
     res.status(typeof e?.statusCode === 'number' ? e.statusCode : 500)
       .json(humanizeBackendError(e, 'Failed to save Gateway setting'))
@@ -1353,7 +1355,7 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
     apiKey = await getApiKey(providerId)
   }
   if (!apiKey) {
-    return res.status(400).json({ valid: false, reachable: false, message: 'No Gateway API Key saved yet. Paste it from GatewayKH → Settings.' })
+    return res.status(400).json({ valid: false, reachable: false, message: 'No Gateway API Key saved yet. Paste it from Gateway Studio KH → Settings → Gateway API Key.' })
   }
   try {
     if (providerId === 'genstudio') {
@@ -1426,7 +1428,7 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
             earlyFailure: {
               valid: false,
               reachable: true,
-              message: 'The Gateway did not accept this key (it cannot read voices). Copy the key again from GatewayKH → Settings.',
+              message: 'Gateway Studio KH did not accept this key (it cannot read voices). Copy the key again from Gateway Studio KH → Settings → Gateway API Key.',
             },
             voiceOutcome: null,
           }
@@ -1488,7 +1490,7 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
           return res.json({
             valid: false,
             reachable: true,
-            message: `The Gateway did not accept this key for its ${probe.label} (missing permission ${probe.scope}). Copy the key again from GatewayKH → Settings — an all-access key covers everything.`,
+            message: `Gateway Studio KH did not accept this key for its ${probe.label} (missing permission ${probe.scope}). Copy the key again from Gateway Studio KH → Settings → Gateway API Key — an all-access key covers everything.`,
           })
         }
         if (contentStoreRefusal) {
@@ -1512,7 +1514,7 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
           purchase_scope: 'required_unverified',
         },
         warning: usageAvailable ? null : 'Generating works, but this key cannot read your credit balance, so the balance and charge history are not shown.',
-        message: 'Connected — the Gateway accepted this key for writing, voice, images, music, video and subtitles.',
+        message: 'Connected — Gateway Studio KH accepted this key for writing, voice, images, music, video and subtitles.',
       })
     }
   } catch (e: any) {
