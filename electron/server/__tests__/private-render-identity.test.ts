@@ -401,13 +401,16 @@ test('a movable Gateway origin re-pairs itself, moves the old pairing to Story\'
       project_slug: 'repair-channel', type: 'video_assembly', episode_id: 'EP1',
     })
     queue._setJobRecordForTesting(job.job_id, { final_render_remote_wait: { version: 1 } as any })
-
-    await settings.setGenStudioUrl(MOVED_ORIGIN)
-    await assert.rejects(identity.repairGatewayBinding(moved), /in flight/i)
-    const bindingFile = path.join(dir, 'private-render', 'gateway-binding.json')
-    assert.deepEqual(JSON.parse(await fs.readFile(bindingFile, 'utf8')), binding, 'the old pairing stands')
-    await assert.rejects(fs.stat(path.join(dir, 'projects', '_trash')), /ENOENT/,
-      'a refused re-pair moves nothing to the Trash')
+    try {
+      await settings.setGenStudioUrl(MOVED_ORIGIN)
+      await assert.rejects(identity.repairGatewayBinding(moved), /in flight/i)
+      const bindingFile = path.join(dir, 'private-render', 'gateway-binding.json')
+      assert.deepEqual(JSON.parse(await fs.readFile(bindingFile, 'utf8')), binding, 'the old pairing stands')
+      await assert.rejects(fs.stat(path.join(dir, 'projects', '_trash')), /ENOENT/,
+        'a refused re-pair moves nothing to the Trash')
+    } finally {
+      queue._setJobRecordForTesting(job.job_id, { status: 'done', final_render_remote_wait: undefined })
+    }
   })
 })
 
@@ -483,5 +486,39 @@ test('an app secrets file read failure preserves the active envelope, refuses re
     assert.equal((await fs.lstat(bindingPath)).ino, bindingStatBefore.ino)
     assert.deepEqual(await identity.pinGatewayBinding(binding), binding)
     await assert.rejects(identity.pinGatewayBinding({ ...binding, gateway_instance_id: STORY_ID }), /pinned|binding/i)
+  })
+})
+
+test('resetGatewayBinding moves a pinned binding to Story\'s Trash when idle so same-origin Gateway resets can re-pin', async () => {
+  const identity = await import('../services/private-render-identity.js')
+  const settings = await import('../services/app-settings.js')
+  const secrets = await import('../services/app-secrets-store.js')
+  const queue = await import('../services/job-queue.js')
+  const binding = { origin: ORIGIN, owner_scope: OWNER_SCOPE, gateway_instance_id: GATEWAY_ID }
+  const nextGatewayId = '55555555-5555-4555-8555-555555555555'
+
+  await inCase('binding-reset', async dir => {
+    await settings.setGenStudioUrl(ORIGIN)
+    await secrets.setApiKey('genstudio', BEARER)
+    if (!queue.areBootJobsLoaded()) await queue.resumeInterruptedJobsAtBoot()
+
+    assert.deepEqual(await identity.resetGatewayBinding(), { reset: false, replaced: null })
+    await identity.pinGatewayBinding(binding)
+
+    const result = await identity.resetGatewayBinding()
+    assert.deepEqual(result, { reset: true, replaced: binding })
+    const status = await identity.getGatewayBindingStatus()
+    assert.equal(status.bound, false)
+
+    // Old binding was moved to Story's Trash rather than deleted.
+    const movedTo = path.join(dir, 'projects', '_trash', '_story-studio', 'private-render')
+    const trashed = await fs.readdir(movedTo)
+    assert.equal(trashed.length, 1)
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(movedTo, trashed[0]!), 'utf8')), binding)
+
+    // Same origin can now pin the new gateway_instance_id.
+    const nextBinding = { ...binding, gateway_instance_id: nextGatewayId }
+    assert.deepEqual(await identity.pinGatewayBinding(nextBinding), nextBinding)
+    assert.equal((await identity.getGatewayBindingStatus()).bound, true)
   })
 })

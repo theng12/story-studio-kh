@@ -453,6 +453,52 @@ export async function repairGatewayBinding(binding: GatewayBindingV1): Promise<G
   })
 }
 
+export interface ResetGatewayBindingResult {
+  reset: boolean
+  replaced: GatewayBindingV1 | null
+}
+
+/**
+ * Intentionally clear the pinned Gateway binding (for example after resetting a Gateway database
+ * at the same origin). The old binding file moves into Story's Trash rather than being destroyed,
+ * and no reset is permitted while a remote final render is in flight.
+ */
+export async function resetGatewayBinding(): Promise<ResetGatewayBindingResult> {
+  const { binding: file, repair: repairFile } = privatePaths()
+  return withCrossProcessLock(file, async () => {
+    const pinned = await readDurableExisting(file, parseBinding)
+    if (!pinned) return { reset: false, replaced: null }
+    const inFlight = await inFlightPrivateFinalRender()
+    if (inFlight.state === 'unknown') {
+      throw Object.assign(
+        new Error(`Gateway pairing was not reset: Story cannot confirm that no remote final render is in flight (${inFlight.reason})`),
+        { statusCode: 409, expose: true },
+      )
+    }
+    if (inFlight.state === 'in_flight') {
+      throw Object.assign(
+        new Error(`Gateway pairing was not reset: a remote final render is still in flight on job ${inFlight.job_id} in ${inFlight.project_slug}`),
+        { statusCode: 409, expose: true },
+      )
+    }
+    trashOldBinding(file)
+    await fs.unlink(repairFile).catch((error: any) => {
+      if (error?.code !== 'ENOENT') throw error
+    })
+    console.log(`[private-render] Reset Gateway pairing for ${pinned.origin} (instance ${pinned.gateway_instance_id}); old pairing moved to Story's Trash.`)
+    try {
+      logLine('info', `Private final render Gateway pairing reset for ${pinned.origin}`, {
+        replaced_origin: pinned.origin,
+        replaced_gateway_instance_id: pinned.gateway_instance_id,
+        replaced_binding_in_trash: true,
+      })
+    } catch {
+      // Log write failure must not undo a completed Trash move.
+    }
+    return { reset: true, replaced: pinned }
+  })
+}
+
 /**
  * Origin, regular Gateway API key and Story identity; enough to call capabilities. A pinned binding
  * for a *different* origin is returned as-is, because capabilities is the one route allowed to see

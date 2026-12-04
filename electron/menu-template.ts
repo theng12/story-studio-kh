@@ -4,6 +4,7 @@ export interface MenuHandlers {
   appName: string
   platform: NodeJS.Platform
   logsDir: string
+  openSettings?: () => void
   showLogs: () => void
   showUserData: () => void
   quit: () => void
@@ -17,6 +18,12 @@ export function buildMenuTemplate(h: MenuHandlers): MenuItemConstructorOptions[]
     label: h.appName,
     submenu: [
       { role: 'about' },
+      { type: 'separator' },
+      {
+        label: 'Preferences…',
+        accelerator: 'CmdOrCtrl+,',
+        click: () => h.openSettings?.(),
+      },
       { type: 'separator' },
       { role: 'services' },
       { type: 'separator' },

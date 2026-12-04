@@ -8,6 +8,7 @@ function handlers(overrides: Partial<MenuHandlers> = {}): MenuHandlers {
     platform: 'darwin',
     logsDir: '/tmp/logs',
     quit: () => {},
+    openSettings: () => {},
     showLogs: () => {},
     showUserData: () => {},
     ...overrides,
@@ -37,6 +38,16 @@ describe('application menu Quit item', () => {
     for (const role of ['about', 'services', 'hide', 'hideOthers', 'unhide']) {
       assert.ok(roles.includes(role), role)
     }
+  })
+
+  test('Preferences… in the app menu uses CmdOrCtrl+, and calls openSettings', () => {
+    let settingsCalls = 0
+    const items = buildMenuTemplate(handlers({ openSettings: () => { settingsCalls += 1 } }))[0].submenu as any[]
+    const prefs = items.find(item => item.label === 'Preferences…')
+    assert.ok(prefs)
+    assert.equal(prefs.accelerator, 'CmdOrCtrl+,')
+    prefs.click()
+    assert.equal(settingsCalls, 1)
   })
 
   test('Help items call their handlers', () => {

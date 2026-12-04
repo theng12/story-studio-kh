@@ -193,13 +193,13 @@ export function humanizeBackendError(e: unknown, fallback?: string): HumanizedEr
   if (syscall === 'spawn' && code === 'ENOENT') {
     return {
       detail: 'A required binary (likely FFmpeg) is missing or not executable.',
-      hint: 'Re-check Settings → FFmpeg, or reinstall the app to restore the bundled binary.',
+      hint: 'Re-check Settings → Files & maintenance, or reinstall the app to restore the bundled binary.',
     }
   }
   if (syscall === 'spawn' && code === 'EACCES') {
     return {
       detail: 'A required binary exists but is not executable.',
-      hint: 'Open Settings → FFmpeg and re-validate the path; on macOS run `chmod +x` on the binary.',
+      hint: 'Open Settings → Files & maintenance and re-validate the path; on macOS run `chmod +x` on the binary.',
     }
   }
 
@@ -250,7 +250,7 @@ export function humanizeBackendError(e: unknown, fallback?: string): HumanizedEr
 
   // ── Provider / FFmpeg patterns surfaced by message text ──────────────
   if (/FFmpeg not found|ffmpeg.*not.*installed/i.test(rawMessage)) {
-    return { detail: 'FFmpeg is required but not found.', hint: 'Install or locate it via Settings → FFmpeg.' }
+    return { detail: 'FFmpeg is required but not found.', hint: 'Install or locate it via Settings → Files & maintenance.' }
   }
   if (/libass/i.test(rawMessage) && /lacks|missing|not built/i.test(rawMessage)) {
     return { detail: 'This FFmpeg build does not include libass — subtitles cannot be rendered.', hint: 'Install an FFmpeg build with libass enabled.' }

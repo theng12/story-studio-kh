@@ -84,6 +84,7 @@ async function mount(options: {
   video?: ReturnType<typeof catalogue>
   transcription?: ReturnType<typeof catalogue>
   music?: Array<Record<string, unknown>>
+  musicLoader?: () => Promise<Array<Record<string, unknown>>>
 } = {}) {
   const saves: Array<{ path: string; body: any }> = []
   const gets: string[] = []
@@ -105,7 +106,10 @@ async function mount(options: {
     get: async (path: string) => {
       gets.push(path)
       if (path === '/app-settings/default-models') return options.saved ?? {}
-      if (path === '/app-settings/genstudio/music-models') return { models: options.music ?? [] }
+      if (path === '/app-settings/genstudio/music-models') {
+        const models = options.musicLoader ? await options.musicLoader() : (options.music ?? [])
+        return { models }
+      }
       throw new Error(`unexpected GET ${path}`)
     },
     put: async (path: string, body: any) => { saves.push({ path, body }); return body },
@@ -245,6 +249,30 @@ describe('Settings → Default models', () => {
     const mounted = await mount({ saved: { writing: 'retired-chat' }, chat: catalogue([]) })
     try {
       assert.equal(mounted.host.querySelector('.default-model-gone'), null)
+    } finally { mounted.unmount() }
+  })
+
+  test('an unreadable music catalogue shows an inline error and retries cleanly', async () => {
+    let attempts = 0
+    const mounted = await mount({
+      musicLoader: async () => {
+        attempts += 1
+        if (attempts === 1) throw new Error('Gateway music catalog offline')
+        return [{ id: 'music-a', display_name: 'Music A', available: true }]
+      },
+    })
+    try {
+      const alert = mounted.host.querySelector('.default-model-error[role="alert"]')
+      assert.ok(alert, 'inline music error is displayed')
+      assert.match(alert!.textContent || '', /Gateway music catalog offline/)
+      const retry = alert!.querySelector<HTMLButtonElement>('button')!
+      assert.match(retry.textContent || '', /Retry/)
+      retry.click()
+      await flush()
+      assert.equal(attempts, 2)
+      assert.equal(mounted.host.querySelector('.default-model-error'), null)
+      const ids = [...mounted.rows('tts')[1]!.options].map(option => option.value).filter(Boolean)
+      assert.deepEqual(ids, ['music-a'])
     } finally { mounted.unmount() }
   })
 })

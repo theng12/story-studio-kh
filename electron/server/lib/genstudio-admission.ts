@@ -45,6 +45,8 @@ export interface GenStudioAdmissionSnapshot extends GenStudioAccountCapacity {
   refreshed_at: string | null
   limitSource: 'account-overview' | 'safe-fallback'
   capacity_verified: boolean
+  admissionFallback?: boolean
+  admissionFallbackReason?: string | null
 }
 
 interface AdmissionWaiter {
@@ -74,6 +76,7 @@ interface CapacityState {
   capacity: GenStudioAccountCapacity
   limitSource: GenStudioAdmissionSnapshot['limitSource']
   capacityVerified: boolean
+  fallbackReason: string | null
   refreshedAt: number
   refreshAfter: number
   refreshPromise: Promise<void> | null
@@ -84,11 +87,22 @@ interface CapacityState {
   permitRequestTimes: number[]
 }
 
+const DEFAULT_FALLBACK_REASON =
+  'Gateway account capacity has not been verified yet; throttling submissions to 1 concurrent / 5 per minute.'
+
+function describeFallbackReason(error: unknown): string {
+  const detail = error instanceof Error ? error.message.trim() : String(error || '').trim()
+  return detail
+    ? `Could not verify Gateway account capacity (${detail}); throttling submissions to 1 concurrent / 5 per minute until refreshed.`
+    : 'Could not verify Gateway account capacity; throttling submissions to 1 concurrent / 5 per minute until refreshed.'
+}
+
 function freshCapacityState(): CapacityState {
   return {
     capacity: { ...SAFE_FALLBACK },
     limitSource: 'safe-fallback',
     capacityVerified: false,
+    fallbackReason: null,
     refreshedAt: 0,
     refreshAfter: 0,
     refreshPromise: null,
@@ -217,7 +231,37 @@ export class GenStudioAdmissionPool {
       refreshed_at: state.refreshedAt ? new Date(state.refreshedAt).toISOString() : null,
       limitSource: state.limitSource,
       capacity_verified: state.capacityVerified,
+      admissionFallback: state.limitSource === 'safe-fallback',
+      admissionFallbackReason: state.limitSource === 'safe-fallback'
+        ? (state.fallbackReason ?? DEFAULT_FALLBACK_REASON)
+        : null,
     }
+  }
+
+  /**
+   * Report whether `GenStudioAdmissionPool` is currently throttling in `SAFE_FALLBACK`
+   * mode after an overview refresh failure (for `/api/gateway/status` health reporting).
+   */
+  fallbackStatus(apiKey?: string): { admissionFallback: boolean; admissionFallbackReason: string | null } {
+    if (apiKey) {
+      const state = this.capacityStates.get(apiKey)
+      if (!state || state.refreshedAt === 0 || state.limitSource !== 'safe-fallback') {
+        return { admissionFallback: false, admissionFallbackReason: null }
+      }
+      return {
+        admissionFallback: true,
+        admissionFallbackReason: state.fallbackReason ?? DEFAULT_FALLBACK_REASON,
+      }
+    }
+    for (const state of this.capacityStates.values()) {
+      if (state.refreshedAt > 0 && state.limitSource === 'safe-fallback') {
+        return {
+          admissionFallback: true,
+          admissionFallbackReason: state.fallbackReason ?? DEFAULT_FALLBACK_REASON,
+        }
+      }
+    }
+    return { admissionFallback: false, admissionFallbackReason: null }
   }
 
   async run<T>(
@@ -368,14 +412,16 @@ export class GenStudioAdmissionPool {
         state.capacity = normalizeCapacity(overview)
         state.limitSource = 'account-overview'
         state.capacityVerified = hasVerifiedCapacity(overview)
+        state.fallbackReason = null
         state.refreshedAt = Date.now()
         state.refreshAfter = Date.now() + this.cacheMs
-      } catch {
+      } catch (error) {
         // A missing usage scope or temporary overview failure must fail
         // closed. The accepted job remains GenStudio-owned and recoverable.
         state.capacity = { ...SAFE_FALLBACK }
         state.limitSource = 'safe-fallback'
         state.capacityVerified = false
+        state.fallbackReason = describeFallbackReason(error)
         state.refreshedAt = Date.now()
         state.refreshAfter = Date.now() + this.retryMs
       }

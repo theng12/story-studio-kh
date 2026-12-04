@@ -38,9 +38,9 @@ import {
   recordAutomationKeyUse,
   setAppSetting,
 } from '../services/app-settings.js'
-import { getGatewayBindingStatus } from '../services/private-render-identity.js'
+import { getGatewayBindingStatus, resetGatewayBinding } from '../services/private-render-identity.js'
 import { THUMBNAIL_STYLE_TEXT_MAX } from '../contracts/thumbnail-options.js'
-import { getFinalRenderOutputSettingsCapabilities } from '../lib/final-render-gateway-client.js'
+import { getFinalRenderCapabilities, getFinalRenderOutputSettingsCapabilities } from '../lib/final-render-gateway-client.js'
 import { getGlobalCompression, setGlobalCompression, COMPRESSION_DEFAULTS } from '../services/generation-compression.js'
 import { openAtLogin, setOpenAtLogin } from '../services/open-at-login.js'
 import { humanizeBackendError } from '../lib/humanize-backend-error.js'
@@ -79,12 +79,13 @@ router.put('/app-settings/open-at-login', async (req, res) => {
 
 const CUSTOMER_SECRET_PROVIDERS = ['genstudio'] as const
 
-const requirePrivateRenderOwner = buildRequireSession(
+export const requirePrivateRenderOwner = buildRequireSession(
   () => getServerModeConfig()?.auth,
   {
     getKeys: () => getServerModeConfig()?.automation_keys || [],
     onKeyUsed: recordAutomationKeyUse,
     allowLocalBypass: false,
+    allowOwnerWindow: true,
   },
 )
 
@@ -129,12 +130,43 @@ router.get('/app-settings/private-final-render/binding', async (_req, res) => {
   }
 })
 
+router.post('/app-settings/private-final-render/binding/reset', requirePrivateRenderOwner, async (_req, res) => {
+  try {
+    const result = await resetGatewayBinding()
+    let rePaired = false
+    let repairError: string | undefined
+    const hasKey = !!(await getApiKey('genstudio').catch(() => ''))
+    if (hasKey) {
+      try {
+        await getFinalRenderCapabilities()
+        rePaired = true
+      } catch (e: any) {
+        repairError = e?.message || 'Gateway is unreachable'
+      }
+    }
+    res.json({
+      ok: true,
+      reset: result.reset,
+      re_paired: rePaired,
+      ...(repairError ? { repair_error: repairError } : {}),
+      binding: await getGatewayBindingStatus(),
+    })
+  } catch (e: any) {
+    res.status(e?.statusCode || 500).json(humanizeBackendError(e, 'Failed to reset private render Gateway binding'))
+  }
+})
+
 /**
  * Best is unavailable until Hub publishes qualified quality/policy evidence contracts: a supported
  * protocol alone is never workload admission, and a failed or skipped check is never a pass.
  * Private rendering off means no Gateway call at all.
  */
-async function readBestRenderStatus(): Promise<{ private_render_enabled: boolean; best_available: false; reason: string }> {
+async function readBestRenderStatus(): Promise<{
+  private_render_enabled: boolean
+  best_available: false
+  reason: string
+  binding_mismatch?: boolean
+}> {
   const { enabled } = await getPrivateFinalRenderSetting()
   if (!enabled) {
     return {
@@ -158,10 +190,13 @@ async function readBestRenderStatus(): Promise<{ private_render_enabled: boolean
       reason: 'This Gateway offers Best, but the qualified quality and policy evidence Best needs has not been published yet.',
     }
   } catch (error: any) {
+    const message = String(error?.message || 'unknown error')
+    const bindingMismatch = /Gateway binding does not match/i.test(message)
     return {
       private_render_enabled: true,
       best_available: false,
-      reason: `Best availability could not be checked (${error?.message || 'unknown error'}).`,
+      reason: `Best availability could not be checked (${message}).`,
+      ...(bindingMismatch ? { binding_mismatch: true } : {}),
     }
   }
 }
@@ -1342,49 +1377,6 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
         { path: '/v1/content/account', scope: 'content:read', label: 'Studio Library account', expected: 200 },
       ]
 
-      // `GET /v1/voices` REQUIRES `model_id` (ADR-0016: TTS is model-first, and
-      // a voice list not scoped to a model is not answerable because voices are
-      // not portable across engines). This probe used to ask for it unscoped and
-      // expect 200; GenStudio answers 422 by design, so a perfectly healthy key
-      // was reported as broken. Scope it by a real published model id instead.
-      //
-      // The id is read from the account's own live catalogue — never inferred
-      // from a model name — and when the account publishes no TTS models there
-      // is nothing to scope by, so the voice probe is SKIPPED rather than
-      // failed. A skipped probe is honest; a manufactured one is not.
-      const ttsCatalogResponse = await fetch(`${root}/v1/tts/models`, {
-        headers,
-        signal: AbortSignal.timeout(8_000),
-      })
-      if (ttsCatalogResponse.status === 401 || ttsCatalogResponse.status === 403) {
-        return res.json({
-          valid: false,
-          reachable: true,
-          message: 'The Gateway did not accept this key (it cannot read voices). Copy the key again from GatewayKH → Settings.',
-        })
-      }
-      if (ttsCatalogResponse.status !== 200) {
-        return res.json({
-          valid: false,
-          reachable: true,
-          message: `The Gateway answered with an error (HTTP ${ttsCatalogResponse.status}) when asked for its voice models. Check the Gateway address and key.`,
-        })
-      }
-      const ttsCatalog = await ttsCatalogResponse.json().catch(() => null)
-      // `/v1/tts/models` answers `{models, freshness}`; a bare array is accepted too.
-      const ttsRows = readCatalogRows(ttsCatalog)
-      const probeModelId = ttsRows
-        ? ttsRows.map((row: any) => (typeof row?.id === 'string' ? row.id.trim() : '')).find(Boolean) || ''
-        : ''
-      if (probeModelId) {
-        probes.push({
-          path: `/v1/voices?model_id=${encodeURIComponent(probeModelId)}`,
-          scope: 'voices:read',
-          label: 'voice catalog',
-          expected: 200,
-        })
-      }
-
       // The gateway publishes a deliberate `CONTENT_STORE_NOT_CONNECTED` 503
       // while no Store is linked (verified on gateway-kh). That refusal is about
       // the gateway's Store, not about the URL or the key, so it must not be
@@ -1398,8 +1390,10 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
         } catch { return false }
       }
 
-      let contentStoreConnected = true
-      for (const probe of probes) {
+      type ProbeSpec = { path: string; scope: string; label: string; expected: number }
+      type ProbeOutcome = { probe: ProbeSpec; status: number; contentStoreRefusal: boolean }
+
+      const runProbe = async (probe: ProbeSpec): Promise<ProbeOutcome> => {
         const response = await fetch(`${root}${probe.path}`, {
           headers,
           signal: AbortSignal.timeout(8_000),
@@ -1410,7 +1404,87 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
         const contentStoreRefusal = probe.path === '/v1/content/account'
           && await isContentStoreNotConnected(response)
         await response.body?.cancel().catch(() => {})
-        if (response.status === 401 || response.status === 403) {
+        return { probe, status: response.status, contentStoreRefusal }
+      }
+
+      // `GET /v1/voices` REQUIRES `model_id` (ADR-0016: TTS is model-first, and
+      // a voice list not scoped to a model is not answerable because voices are
+      // not portable across engines). Run independent non-TTS probes and
+      // `/v1/account/overview` concurrently alongside `/v1/tts/models` so key
+      // verification completes in ~8 s worst-case instead of >100 s serially.
+      const ttsAndVoicePromise = (async (): Promise<{
+        earlyFailure: { valid: false; reachable: true; message: string } | null
+        voiceOutcome: ProbeOutcome | null
+      }> => {
+        const ttsCatalogResponse = await fetch(`${root}/v1/tts/models`, {
+          headers,
+          signal: AbortSignal.timeout(8_000),
+        })
+        if (ttsCatalogResponse.status === 401 || ttsCatalogResponse.status === 403) {
+          await ttsCatalogResponse.body?.cancel().catch(() => {})
+          return {
+            earlyFailure: {
+              valid: false,
+              reachable: true,
+              message: 'The Gateway did not accept this key (it cannot read voices). Copy the key again from GatewayKH → Settings.',
+            },
+            voiceOutcome: null,
+          }
+        }
+        if (ttsCatalogResponse.status !== 200) {
+          await ttsCatalogResponse.body?.cancel().catch(() => {})
+          return {
+            earlyFailure: {
+              valid: false,
+              reachable: true,
+              message: `The Gateway answered with an error (HTTP ${ttsCatalogResponse.status}) when asked for its voice models. Check the Gateway address and key.`,
+            },
+            voiceOutcome: null,
+          }
+        }
+        const ttsCatalog = await ttsCatalogResponse.json().catch(() => null)
+        // `/v1/tts/models` answers `{models, freshness}`; a bare array is accepted too.
+        const ttsRows = readCatalogRows(ttsCatalog)
+        const probeModelId = ttsRows
+          ? ttsRows.map((row: any) => (typeof row?.id === 'string' ? row.id.trim() : '')).find(Boolean) || ''
+          : ''
+        if (!probeModelId) return { earlyFailure: null, voiceOutcome: null }
+        return {
+          earlyFailure: null,
+          voiceOutcome: await runProbe({
+            path: `/v1/voices?model_id=${encodeURIComponent(probeModelId)}`,
+            scope: 'voices:read',
+            label: 'voice catalog',
+            expected: 200,
+          }),
+        }
+      })()
+
+      const usageProbePromise = fetch(`${root}/v1/account/overview`, {
+        headers,
+        signal: AbortSignal.timeout(8_000),
+      }).then(async (usageProbe) => {
+        const available = usageProbe.status === 200
+        await usageProbe.body?.cancel().catch(() => {})
+        return available
+      })
+
+      const [ttsResult, independentOutcomes, usageAvailable] = await Promise.all([
+        ttsAndVoicePromise,
+        Promise.all(probes.map(runProbe)),
+        usageProbePromise,
+      ])
+
+      if (ttsResult.earlyFailure) {
+        return res.json(ttsResult.earlyFailure)
+      }
+
+      let contentStoreConnected = true
+      const allOutcomes = ttsResult.voiceOutcome
+        ? [...independentOutcomes, ttsResult.voiceOutcome]
+        : independentOutcomes
+      for (const { probe, status, contentStoreRefusal } of allOutcomes) {
+        if (status === 401 || status === 403) {
           return res.json({
             valid: false,
             reachable: true,
@@ -1421,20 +1495,14 @@ router.post('/app-settings/api-keys/:providerId/test', async (req, res) => {
           contentStoreConnected = false
           continue
         }
-        if (response.status !== probe.expected) {
+        if (status !== probe.expected) {
           return res.json({
             valid: false,
             reachable: true,
-            message: `The Gateway answered with an error (HTTP ${response.status}) for its ${probe.label}. Check the Gateway address and key.`,
+            message: `The Gateway answered with an error (HTTP ${status}) for its ${probe.label}. Check the Gateway address and key.`,
           })
         }
       }
-      const usageProbe = await fetch(`${root}/v1/account/overview`, {
-        headers,
-        signal: AbortSignal.timeout(8_000),
-      })
-      const usageAvailable = usageProbe.status === 200
-      await usageProbe.body?.cancel().catch(() => {})
       return res.json({
         valid: true,
         reachable: true,

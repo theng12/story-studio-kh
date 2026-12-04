@@ -3248,6 +3248,10 @@ export async function getGenStudioAdmissionSnapshot(apiKey: string) {
   return genStudioAdmission.currentSnapshot(apiKey)
 }
 
+export function getGenStudioAdmissionFallbackStatus(apiKey?: string) {
+  return genStudioAdmission.fallbackStatus(apiKey)
+}
+
 function queueStateForJob(job: GenStudioJob): GenStudioQueueState {
   if (job.state === 'succeeded') return 'succeeded'
   // A held failure may still be adopted: keep it a working job, not a failed one, inside the grace window.

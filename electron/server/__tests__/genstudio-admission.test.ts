@@ -429,3 +429,39 @@ test('one account-wide release failure rejects every unsent modality', async () 
   firstGate.resolve()
   await first
 })
+
+test('SAFE_FALLBACK status surfaces admissionFallback and plain-English reason until capacity recovers', async () => {
+  let fail = true
+  const pool = new GenStudioAdmissionPool(async () => {
+    if (fail) throw new Error('missing usage scope')
+    return capacity({ paid_concurrency_limit: 4 })
+  })
+
+  // Unrefreshed key does not report an active fallback failure on /gateway/status yet.
+  assert.deepEqual(pool.fallbackStatus('fallback-key'), {
+    admissionFallback: false,
+    admissionFallbackReason: null,
+  })
+
+  await pool.refreshNow('fallback-key')
+  const degradedSnap = pool.snapshot('fallback-key')
+  assert.equal(degradedSnap.limitSource, 'safe-fallback')
+  assert.equal(degradedSnap.admissionFallback, true)
+  assert.match(degradedSnap.admissionFallbackReason || '', /missing usage scope/)
+  assert.match(degradedSnap.admissionFallbackReason || '', /1 concurrent \/ 5 per minute/)
+  assert.deepEqual(pool.fallbackStatus('fallback-key'), {
+    admissionFallback: true,
+    admissionFallbackReason: degradedSnap.admissionFallbackReason,
+  })
+
+  fail = false
+  await pool.refreshNow('fallback-key')
+  const healthySnap = pool.snapshot('fallback-key')
+  assert.equal(healthySnap.limitSource, 'account-overview')
+  assert.equal(healthySnap.admissionFallback, false)
+  assert.equal(healthySnap.admissionFallbackReason, null)
+  assert.deepEqual(pool.fallbackStatus('fallback-key'), {
+    admissionFallback: false,
+    admissionFallbackReason: null,
+  })
+})

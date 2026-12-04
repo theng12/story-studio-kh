@@ -28,6 +28,12 @@
         @update:model-value="choose(family.id, $event)"
       />
       <p v-if="goneNotice(family.id)" class="default-model-gone" role="status">{{ goneNotice(family.id) }}</p>
+      <p v-if="family.id === 'music' && musicError" class="default-model-error" role="alert">
+        <span>{{ musicError }}</span>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="musicLoading" @click="loadMusic">
+          {{ musicLoading ? 'Retrying…' : 'Retry' }}
+        </button>
+      </p>
     </div>
 
     <p v-if="saveError" class="result err">{{ saveError }}</p>
@@ -141,7 +147,7 @@ function catalogError(family: DefaultModelFamily): string {
     case 'video':
     case 'audio': return media.error.value || ''
     case 'transcription': return transcription.error.value || ''
-    case 'music': return ''
+    case 'music': return musicError.value
   }
 }
 
@@ -169,6 +175,7 @@ function choose(family: DefaultModelFamily, modelId: string): void {
 }
 
 const musicLoading = ref(false)
+const musicError = ref('')
 
 async function load(): Promise<void> {
   loadError.value = ''
@@ -185,12 +192,14 @@ async function load(): Promise<void> {
 
 async function loadMusic(): Promise<void> {
   musicLoading.value = true
+  musicError.value = ''
   try {
     const response = await get<{ models: Row[] }>('/app-settings/genstudio/music-models', { cache: 'no-store' })
     musicRows.value = Array.isArray(response?.models) ? response.models : []
-  } catch {
-    // An unreadable music catalogue leaves the row empty; it never invents one.
+  } catch (error: any) {
+    // An unreadable music catalogue leaves the row empty and shows an inline retry error.
     musicRows.value = []
+    musicError.value = error?.data?.detail || error?.message || 'Could not load the music model catalogue.'
   } finally {
     musicLoading.value = false
   }
@@ -228,4 +237,5 @@ onMounted(() => {
 .default-model-row { display: grid; gap: 4px; }
 .default-model-row label { font-weight: 600; }
 .default-model-gone { margin: 0; color: var(--warning, #d97706); font-size: var(--font-xs); line-height: 1.45; }
+.default-model-error { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; color: var(--error, #dc2626); font-size: var(--font-xs); line-height: 1.45; }
 </style>

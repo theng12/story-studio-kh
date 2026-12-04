@@ -142,6 +142,27 @@
         {{ privateFleetBinding.configured_origin }}. The pairing re-pairs itself the next time Story
         checks that Gateway.
       </p>
+      <div
+        v-else-if="privateFleetBinding?.bound"
+        class="perf-binding-row"
+        :data-binding="sameOriginBindingMismatch ? 'identity-mismatch' : 'bound'"
+      >
+        <p v-if="sameOriginBindingMismatch" class="perf-error" role="alert">
+          The Gateway at {{ privateFleetBinding.origin }} returned a different identity than the saved pairing
+          (for example, after a Gateway database reset). Re-pair to trust the current Gateway identity.
+        </p>
+        <p v-else class="perf-binding-note">
+          Paired with the Gateway at {{ privateFleetBinding.origin }}.
+        </p>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :disabled="resettingBinding || saving"
+          @click="resetBinding"
+        >{{ resettingBinding ? 'Re-pairing…' : sameOriginBindingMismatch ? 'Re-pair Gateway' : 'Reset pairing' }}</button>
+      </div>
+      <p v-if="bindingActionError" class="perf-error" role="alert">{{ bindingActionError }}</p>
+      <p v-else-if="bindingActionMessage" class="perf-binding-note" role="status">{{ bindingActionMessage }}</p>
       <!-- Display only: Best never gets a toggle here until qualified evidence admits it. -->
       <p
         v-if="bestStatus"
@@ -160,7 +181,7 @@
           <p>
             Off by default. When something fails, Story Studio first checks the original request really failed — it never
             guesses from time alone — and free retries always happen. Only then may it buy <strong>one</strong> paid
-            replacement per failed item, within the credit limit you set here for each Story job.
+            replacement per failed item.
           </p>
           <button type="button" class="perf-more" :aria-expanded="paidMoreOpen" @click="paidMoreOpen = !paidMoreOpen">{{ paidMoreOpen ? 'Less' : 'More' }}</button>
           <p v-if="paidMoreOpen" class="perf-more-text">
@@ -174,7 +195,7 @@
 
       <table class="perf-table paid-table">
         <thead>
-          <tr><th scope="col">For</th><th scope="col">Automatic replacement</th><th scope="col">Credit limit per Story job</th></tr>
+          <tr><th scope="col">For</th><th scope="col">Automatic replacement</th></tr>
         </thead>
         <tbody>
           <tr v-for="row in paidRows" :key="row.kind" :class="`paid-${row.kind}-replacement`" :data-kind="row.kind">
@@ -189,20 +210,6 @@
                 </label>
               </div>
               <span v-else class="perf-muted">{{ row.loadError ? 'Saved state unavailable' : 'Loading…' }}</span>
-            </td>
-            <td>
-              <span v-if="row.loaded && row.enabled" class="ceiling">
-                <input
-                  v-model="row.ceiling"
-                  :name="`paid-${row.kind}-replacement-ceiling`"
-                  type="number" min="1" step="1" required inputmode="numeric"
-                  :aria-label="`${row.label}: maximum additional credits per Story job`"
-                  :disabled="saving"
-                  @input="row.error = ''"
-                /> credits
-              </span>
-              <span v-else-if="row.loaded" class="perf-muted">—</span>
-              <span v-if="row.error" class="perf-row-error" role="alert">{{ row.error }}</span>
               <span v-if="row.loadError" class="perf-row-error">{{ row.loadError }}</span>
             </td>
           </tr>
@@ -226,7 +233,7 @@
 import { computed, defineComponent, h, reactive, ref, onMounted, type PropType } from 'vue'
 import { THROUGHPUT_FIELDS, type ThroughputField, type ThroughputKey, throughputPayload, throughputFromServer } from '~/utils/performanceSettings'
 
-interface PaidSetting { enabled: boolean; additional_credit_ceiling: number | null }
+interface PaidSetting { enabled: boolean }
 interface ManualRedoSetting { enabled: boolean }
 type PrivateFleetSetting = ManualRedoSetting
 /** The server's private-render Gateway pairing; `null` until it loads, unknown on a failed read. */
@@ -244,18 +251,17 @@ interface PaidRow {
   loaded: boolean
   loadError: string
   enabled: boolean
-  ceiling: string
   baseline: string
-  error: string
 }
 /** The server never reports Best available; `reason` always says why it is not. */
 interface BestRenderStatus {
   private_render_enabled: boolean
   best_available: false
   reason: string
+  binding_mismatch?: boolean
 }
 
-const { get, put } = useApi()
+const { get, put, post } = useApi()
 
 const loginEnabled = ref(false)
 const loginLoaded = ref(false)
@@ -367,22 +373,30 @@ const privateFleetError = ref('')
 const privateFleetEnabled = ref(false)
 const privateFleetBaseline = ref(false)
 const privateFleetBinding = ref<PrivateFleetBinding | null>(null)
+const resettingBinding = ref(false)
+const bindingActionError = ref('')
+const bindingActionMessage = ref('')
 const letteringLoaded = ref(false)
 const letteringError = ref('')
 const letteringLimit = ref('')
 const letteringBaseline = ref(0)
 const letteringDefault = ref(0)
 const bestStatus = ref<BestRenderStatus | null>(null)
+const sameOriginBindingMismatch = computed(() => Boolean(
+  privateFleetBinding.value?.bound
+  && privateFleetBinding.value?.matches_configured_gateway !== false
+  && (bestStatus.value?.binding_mismatch || /Gateway binding does not match/i.test(bestStatus.value?.reason || '')),
+))
 
 const paidRows = reactive<PaidRow[]>([
   { kind: 'image', label: 'Images', path: '/app-settings/paid-image-replacement' },
   { kind: 'subtitle', label: 'Subtitle sections', path: '/app-settings/paid-subtitle-replacement' },
   { kind: 'audio', label: 'Audio items', path: '/app-settings/paid-audio-replacement' },
   { kind: 'writing', label: 'Writing items', path: '/app-settings/paid-writing-replacement' },
-].map(r => ({ ...r, loaded: false, loadError: '', enabled: false, ceiling: '', baseline: '', error: '' })) as PaidRow[])
+].map(r => ({ ...r, loaded: false, loadError: '', enabled: false, baseline: '' })) as PaidRow[])
 
 const throughputSnapshot = () => JSON.stringify(throughputPayload(models))
-const paidSnapshot = (row: PaidRow) => JSON.stringify({ enabled: row.enabled, ceiling: row.enabled ? String(row.ceiling) : '' })
+const paidSnapshot = (row: PaidRow) => JSON.stringify({ enabled: row.enabled })
 const throughputDirty = computed(() => concurrencyLoaded.value && throughputSnapshot() !== baseline.value)
 const paidDirtyRows = computed(() => paidRows.filter(row => row.loaded && paidSnapshot(row) !== row.baseline))
 const manualRedoDirty = computed(() => manualRedoLoaded.value && manualRedoEnabled.value !== manualRedoBaseline.value)
@@ -392,16 +406,13 @@ const dirty = computed(() => throughputDirty.value || manualRedoDirty.value || p
 
 function isPaidSetting(s: PaidSetting): boolean {
   return typeof s?.enabled === 'boolean'
-    && (s.enabled ? Number.isSafeInteger(s.additional_credit_ceiling) && (s.additional_credit_ceiling as number) > 0 : s.additional_credit_ceiling === null)
 }
 function applyPaid(row: PaidRow, s: PaidSetting): void {
   row.enabled = s.enabled
-  row.ceiling = s.enabled ? String(s.additional_credit_ceiling) : ''
   row.baseline = paidSnapshot(row)
 }
 function setPaidEnabled(row: PaidRow, enabled: boolean): void {
   row.enabled = enabled
-  row.error = ''
   savedMessage.value = ''
 }
 function setManualRedoEnabled(enabled: boolean): void {
@@ -434,8 +445,6 @@ function revert(): void {
     if (!row.loaded) continue
     const b = JSON.parse(row.baseline)
     row.enabled = b.enabled
-    row.ceiling = b.ceiling
-    row.error = ''
   }
   if (manualRedoLoaded.value) manualRedoEnabled.value = manualRedoBaseline.value
   if (privateFleetLoaded.value) privateFleetEnabled.value = privateFleetBaseline.value
@@ -492,6 +501,11 @@ async function load(): Promise<void> {
   } catch {
     letteringError.value = 'Could not load this setting'
   }
+  await loadBinding()
+  await loadBestStatus()
+}
+
+async function loadBinding(): Promise<void> {
   try {
     const status = await get<PrivateFleetBinding>('/app-settings/private-final-render/binding')
     if (status && typeof status.bound === 'boolean') privateFleetBinding.value = status
@@ -499,7 +513,42 @@ async function load(): Promise<void> {
     // The pairing note is informative: a read that fails only leaves it out.
     privateFleetBinding.value = null
   }
-  await loadBestStatus()
+}
+
+async function resetBinding(): Promise<void> {
+  if (resettingBinding.value) return
+  resettingBinding.value = true
+  bindingActionError.value = ''
+  bindingActionMessage.value = ''
+  try {
+    const response = await post<{
+      re_paired?: boolean
+      repair_error?: string
+      binding?: PrivateFleetBinding
+    }>('/app-settings/private-final-render/binding/reset', {})
+    if (response?.binding && typeof response.binding.bound === 'boolean') {
+      privateFleetBinding.value = response.binding
+    } else {
+      await loadBinding()
+    }
+    await loadBestStatus()
+    if (response?.re_paired) {
+      bindingActionMessage.value = 'Re-paired with the configured Gateway.'
+    } else if (response?.repair_error) {
+      bindingActionMessage.value = `Cleared the old Gateway pairing (${response.repair_error}). The next Gateway check will pair again.`
+    } else {
+      bindingActionMessage.value = 'Cleared the Gateway pairing. The next Gateway check will pair again.'
+    }
+  } catch (e: any) {
+    const status = e?.statusCode ?? e?.status ?? e?.response?.status
+    bindingActionError.value = status === 401
+      ? 'Only the signed-in owner can reset Gateway pairing.'
+      : status === 503
+        ? 'Owner sign-in is not set up on this Mac, so Gateway pairing cannot be reset yet.'
+        : (e?.data?.detail || e?.message || 'Could not reset Gateway pairing.')
+  } finally {
+    resettingBinding.value = false
+  }
 }
 
 async function loadBestStatus(): Promise<void> {
@@ -520,13 +569,6 @@ async function save(): Promise<void> {
   savedMessage.value = ''
   // Validate everything first: nothing is saved while any row is invalid.
   let invalid = false
-  for (const row of paidDirtyRows.value) {
-    const n = Number(row.ceiling)
-    if (row.enabled && !(Number.isSafeInteger(n) && n > 0)) {
-      row.error = 'Enter a positive whole number of additional credits.'
-      invalid = true
-    }
-  }
   if (throughputDirty.value) {
     for (const f of THROUGHPUT_FIELDS) {
       const v = models[f.key]
@@ -589,10 +631,7 @@ async function save(): Promise<void> {
       done.push('private fleet rendering')
     }
     for (const row of paidDirtyRows.value) {
-      const saved = await put<PaidSetting>(row.path, {
-        enabled: row.enabled,
-        additional_credit_ceiling: row.enabled ? Number(row.ceiling) : null,
-      })
+      const saved = await put<PaidSetting>(row.path, { enabled: row.enabled })
       if (!isPaidSetting(saved)) throw new Error(`The saved ${row.label.toLowerCase()} setting came back invalid.`)
       applyPaid(row, saved)
       done.push(`${row.label.toLowerCase()} replacement`)
@@ -645,6 +684,7 @@ onMounted(() => { void load() })
 .ceiling { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
 .ceiling input { width: 90px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); font: inherit; }
 .perf-muted { color: var(--text-muted); font-size: 12px; }
+.perf-binding-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .perf-binding-note { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
 .perf-row-error { display: block; margin-top: 4px; color: var(--error); font-size: 12px; }
 .perf-error { color: var(--error); font-size: 12px; margin: 0; }

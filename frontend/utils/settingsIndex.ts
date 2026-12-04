@@ -34,7 +34,7 @@ export const SETTINGS_ZONES: SettingsZoneDef[] = [
       { id: 'default-models', label: 'Default models', description: 'The model each kind of work uses when nothing else picks one' },
       { id: 'performance', label: 'Performance & recovery', description: 'How much runs at once, paid replacements' },
       { id: 'appearance', label: 'Appearance & notifications', description: 'Light or dark, alerts, daily brief' },
-      { id: 'maintenance', label: 'Files & maintenance', description: 'Where your files are, free up space, FFmpeg' },
+      { id: 'files', label: 'Files & maintenance', description: 'Where your files are, free up space, FFmpeg' },
       { id: 'backup', label: 'Backup & restore', description: 'Back up to a drive, restore on a new Mac' },
     ],
   },
@@ -63,11 +63,16 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
   { section: 'performance', anchor: 'throughput', label: 'How much runs at once', keywords: 'concurrency throughput parallel jobs at once writing images thumbnails transcribing subtitles episodes speed' },
   { section: 'performance', anchor: 'throughput', label: 'Writing request time limit', keywords: 'timeout time limit minutes writing request tokens per second slow speed warning outline chapters headroom' },
+  { section: 'performance', anchor: 'open-at-login', label: 'Startup & recovery (Open at Login)', keywords: 'open at login startup launch boot restart crash recovery' },
+  { section: 'performance', anchor: 'thumbnail-lettering-limit', label: 'Thumbnail lettering description length', keywords: 'thumbnail lettering description length limit characters style text' },
+  { section: 'performance', anchor: 'manual-generation-redo', label: 'Show manual fresh-attempt controls', keywords: 'manual fresh attempt redo controls retry replacement' },
+  { section: 'performance', anchor: 'private-final-render', label: 'Render final videos on your other Macs', keywords: 'private final render fleet other macs remote pairing gateway binding best' },
   // v1.4.365 — optional, in-app duplicate screening (owner 2026-10-27). Listed
   // under This Mac because the model is installed once per Mac, next to the
   // performance knobs it sits with on the page.
   { section: 'performance', anchor: 'duplicate-screening', label: 'Duplicate screening (optional)', keywords: 'duplicate near duplicate screening embeddings model scene title local offline optional download' },
-  { section: 'performance', anchor: 'paid-replacement', label: 'Paid replacements after a failure', keywords: 'failed failure retry replacement buy credits limit ceiling image subtitle audio writing recovery automatic' },
+  { section: 'performance', anchor: 'paid-replacement', label: 'Paid replacements after a failure', keywords: 'failed failure retry replacement buy image subtitle audio writing recovery automatic' },
+  { section: 'performance', anchor: 'cost', label: 'Electricity and Mac power (cost estimates)', keywords: 'cost electricity tariff khr kwh power watts mac estimates report' },
 
   { section: 'appearance', anchor: 'theme', label: 'Light or dark mode', keywords: 'theme dark light system appearance colour color' },
   { section: 'appearance', anchor: 'notifications', label: 'Desktop alerts', keywords: 'notifications alerts desktop job failed long job pipeline finished threshold' },
@@ -76,21 +81,22 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { section: 'appearance', anchor: 'emoji', label: 'Emoji in generated text', keywords: 'emoji house style titles descriptions' },
   { section: 'appearance', anchor: 'server-mode', label: 'Open from another computer (Server Mode)', keywords: 'server mode remote access network password port tailscale' },
 
-  { section: 'maintenance', anchor: 'library-folder', label: 'Library folder', keywords: 'library folder location where files projects channels move drive storage' },
-  { section: 'maintenance', anchor: 'self-contained-all', label: 'Make all channels self-contained', keywords: 'self-contained move channel another mac copy assets shared project assets exports portable migrate' },
-  { section: 'maintenance', anchor: 'exports-folder', label: 'Finished videos folder', keywords: 'finished videos exports export folder renders final mp4 where location' },
-  { section: 'maintenance', anchor: 'free-up-space', label: 'Free up space', keywords: 'free up space cleanup disk storage trash shrink images clean up all channels leftover files uploaded videos' },
-  { section: 'maintenance', anchor: 'move-uploaded', label: 'Move uploaded videos to another drive', keywords: 'archive move uploaded videos drive disk space external' },
+  { section: 'files', anchor: 'library-folder', label: 'Library folder', keywords: 'library folder location where files projects channels move drive storage' },
+  { section: 'files', anchor: 'self-contained-all', label: 'Make all channels self-contained', keywords: 'self-contained move channel another mac copy assets shared project assets exports portable migrate' },
+  { section: 'files', anchor: 'exports-folder', label: 'Finished videos folder', keywords: 'finished videos exports export folder renders final mp4 where location' },
+  { section: 'files', anchor: 'free-up-space', label: 'Free up space', keywords: 'free up space cleanup disk storage trash shrink images clean up all channels leftover files uploaded videos' },
+  { section: 'files', anchor: 'move-uploaded', label: 'Move uploaded videos to another drive', keywords: 'archive move uploaded videos drive disk space external' },
   { section: 'files', anchor: 'episode-storage', label: "What's using space", keywords: 'storage disk usage space used episode scan preview cache' },
-  { section: 'maintenance', anchor: 'smaller-files', label: 'Smaller files (compression)', keywords: 'compression compress smaller files aac jpeg png music narration images thumbnails' },
-  { section: 'maintenance', anchor: 'ffmpeg', label: 'FFmpeg video engine', keywords: 'ffmpeg video engine assembly subtitles burn drawtext libass install' },
-  { section: 'maintenance', anchor: 'about', label: 'Version and build', keywords: 'about version build copy report bug' },
+  { section: 'files', anchor: 'smaller-files', label: 'Smaller files (compression)', keywords: 'compression compress smaller files aac jpeg png music narration images thumbnails' },
+  { section: 'files', anchor: 'ffmpeg', label: 'FFmpeg video engine', keywords: 'ffmpeg video engine assembly subtitles burn drawtext libass install' },
+  { section: 'files', anchor: 'about', label: 'Version and build', keywords: 'about version build copy report bug' },
 
   { section: 'backup', anchor: 'backup-folder', label: 'Backup folder', keywords: 'backup back up drive ssd external copy safe folder' },
   { section: 'backup', anchor: 'backup-extras', label: 'What the backup includes', keywords: 'backup include finished videos narration audio thumbnails size' },
   { section: 'backup', anchor: 'backup-auto', label: 'Automatic backup', keywords: 'automatic backup daily schedule plugged in drive' },
   { section: 'backup', anchor: 'backup-versions', label: 'Older copies on the backup drive', keywords: 'versions older copies prune delete backup space' },
   { section: 'backup', anchor: 'backup-restore', label: 'Restore from a backup', keywords: 'restore backup new mac machine move migrate recover' },
+  { section: 'backup', anchor: 'settings-baseline', label: 'Settings baselines', keywords: 'settings baselines copy reusable preview restore point channels' },
 
   { section: 'identity', anchor: 'project-name', label: 'Channel name, handle and logo', keywords: 'name rename channel project title handle logo banner avatar profile picture description' },
   { section: 'identity', anchor: 'formula', label: 'Series Formula and Topic Packs', keywords: 'formula niche series topics topic packs identity' },

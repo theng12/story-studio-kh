@@ -25,6 +25,7 @@ const CONCURRENCY = '/app-settings/concurrency'
 const MANUAL_REDO = '/app-settings/manual-generation-redo'
 const PRIVATE_FLEET = '/app-settings/private-final-render'
 const PRIVATE_FLEET_BINDING = '/app-settings/private-final-render/binding'
+const PRIVATE_FLEET_BINDING_RESET = '/app-settings/private-final-render/binding/reset'
 const OUTPUT_SETTINGS = '/app-settings/private-final-render/output-settings'
 
 async function loadComponent(): Promise<Component> {
@@ -58,11 +59,14 @@ async function mount(options: {
   failManualRedo?: boolean
   privateFleet?: { enabled: boolean }
   privateBinding?: Record<string, any>
+  outputSettings?: Record<string, any>
   refuse?: Record<string, Error>
   concurrency?: Record<string, any>
   echo?: (path: string, body: any) => any
+  post?: (path: string, body: any) => any
 } = {}) {
   const saves: Array<{ path: string; body: any }> = []
+  const posts: Array<{ path: string; body: any }> = []
   const reads: string[] = []
   let privateFleetEnabled = options.privateFleet?.enabled ?? false
   const concurrency = options.concurrency ?? {
@@ -73,7 +77,7 @@ async function mount(options: {
   ;(globalThis as any).__perfApi = {
     get: async (path: string) => {
       reads.push(path)
-      if (path === OUTPUT_SETTINGS) return {
+      if (path === OUTPUT_SETTINGS) return options.outputSettings ?? {
         private_render_enabled: privateFleetEnabled,
         best_available: false,
         reason: privateFleetEnabled ? 'Gateway qualification evidence is unavailable.' : 'Private rendering is off; Best has not been checked.',
@@ -92,7 +96,7 @@ async function mount(options: {
       const kind = Object.entries(PAID).find(([, p]) => p === path)?.[0]
       if (kind) {
         if (options.failPaid?.includes(kind)) throw new Error('offline')
-        return options.paid?.[kind] ?? { enabled: false, additional_credit_ceiling: null }
+        return options.paid?.[kind] ?? { enabled: false }
       }
       throw new Error(`unexpected GET ${path}`)
     },
@@ -103,6 +107,12 @@ async function mount(options: {
       if (options.echo) return options.echo(path, body)
       if (path === CONCURRENCY) return body
       return body
+    },
+    post: async (path: string, body: any) => {
+      posts.push({ path, body })
+      if (options.refuse?.[path]) throw options.refuse[path]
+      if (options.post) return options.post(path, body)
+      return { ok: true, reset: true, re_paired: true, binding: { bound: false } }
     },
   }
   document.body.innerHTML = ''
@@ -119,16 +129,10 @@ async function mount(options: {
     on.dispatchEvent(new Event('change', { bubbles: true }))
     await flush()
   }
-  const setCeiling = async (kind: string, value: string) => {
-    const input = row(kind).querySelector<HTMLInputElement>(`input[name="paid-${kind}-replacement-ceiling"]`)!
-    input.value = value
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    await flush()
-  }
   const save = async () => { saveButton().click(); await flush() }
   const manualRedo = () => host.querySelector<HTMLInputElement>('input[name="manual-generation-redo-enabled"]')
   const privateFleet = () => host.querySelector<HTMLInputElement>('input[name="private-final-render-enabled"]')
-  return { host, saves, reads, row, turnOn, setCeiling, save, saveButton, manualRedo, privateFleet, unmount: () => app.unmount() }
+  return { host, saves, posts, reads, row, turnOn, save, saveButton, manualRedo, privateFleet, unmount: () => app.unmount() }
 }
 
 describe('Performance & recovery', () => {
@@ -177,41 +181,34 @@ describe('Performance & recovery', () => {
     } finally { m.unmount() }
   })
 
-  test('a paid replacement stays Off until a positive whole-number limit is saved, per kind, one Save', async () => {
+  test('paid replacements load cleanly without a credit-limit column and save {enabled} per kind in one Save', async () => {
     const m = await mount()
     try {
+      assert.doesNotMatch(m.host.querySelector('.paid-table thead')?.textContent || '', /Credit limit/i)
       for (const kind of Object.keys(PAID)) {
         const off = m.row(kind).querySelector<HTMLInputElement>(`input[name="paid-${kind}-replacement-enabled"][value="false"]`)!
         assert.equal(off.checked, true, `${kind} starts Off`)
-        assert.equal(m.row(kind).querySelector(`input[name="paid-${kind}-replacement-ceiling"]`), null, 'Off has no limit field')
+        assert.equal(m.row(kind).querySelector(`input[name="paid-${kind}-replacement-ceiling"]`), null)
       }
       await m.turnOn('image')
       await m.turnOn('writing')
-      await m.setCeiling('image', '37')
-      await m.save()
-      assert.equal(m.saves.length, 0, 'writing is On without a limit, so NOTHING is saved')
-      assert.match(m.row('writing').textContent || '', /positive whole number/)
-      await m.setCeiling('writing', '2.5')
-      await m.save()
-      assert.equal(m.saves.length, 0, 'a fraction is not a whole number')
-      await m.setCeiling('writing', '12')
       await m.save()
       assert.deepEqual(m.saves, [
-        { path: PAID.image, body: { enabled: true, additional_credit_ceiling: 37 } },
-        { path: PAID.writing, body: { enabled: true, additional_credit_ceiling: 12 } },
+        { path: PAID.image, body: { enabled: true } },
+        { path: PAID.writing, body: { enabled: true } },
       ], 'only the changed kinds save, each to its own endpoint')
     } finally { m.unmount() }
   })
 
-  test('turning a saved replacement Off sends a null limit', async () => {
-    const m = await mount({ paid: { audio: { enabled: true, additional_credit_ceiling: 20 } } })
+  test('turning a saved replacement Off sends {enabled:false}', async () => {
+    const m = await mount({ paid: { audio: { enabled: true } } })
     try {
       const off = m.row('audio').querySelector<HTMLInputElement>('input[name="paid-audio-replacement-enabled"][value="false"]')!
       off.checked = true
       off.dispatchEvent(new Event('change', { bubbles: true }))
       await flush()
       await m.save()
-      assert.deepEqual(m.saves, [{ path: PAID.audio, body: { enabled: false, additional_credit_ceiling: null } }])
+      assert.deepEqual(m.saves, [{ path: PAID.audio, body: { enabled: false } }])
     } finally { m.unmount() }
   })
 
@@ -223,7 +220,6 @@ describe('Performance & recovery', () => {
       assert.match(row.textContent || '', /Saved state unavailable/)
       assert.match(row.textContent || '', /Could not load this setting/)
       await m.turnOn('image')
-      await m.setCeiling('image', '5')
       await m.save()
       assert.deepEqual(m.saves.map(s => s.path), [PAID.image], 'the unknown kind is never written')
     } finally { m.unmount() }
@@ -349,6 +345,50 @@ describe('Performance & recovery', () => {
     try {
       assert.doesNotMatch(plain.host.textContent || '', /going local|Re-paired with the Gateway/)
     } finally { plain.unmount() }
+
+    let currentOutputSettings: Record<string, any> = {
+      private_render_enabled: true,
+      best_available: false,
+      binding_mismatch: true,
+      reason: 'Best availability could not be checked (output-settings capabilities response Gateway binding does not match).',
+    }
+    const sameOriginMismatch = await mount({
+      privateFleet: { enabled: true },
+      privateBinding: {
+        bound: true,
+        origin: 'https://same-gateway.example',
+        configured_origin: 'https://same-gateway.example',
+        matches_configured_gateway: true,
+        repaired_from: null,
+      },
+      outputSettings: currentOutputSettings,
+      post: async (path: string) => {
+        assert.equal(path, PRIVATE_FLEET_BINDING_RESET)
+        currentOutputSettings.binding_mismatch = false
+        currentOutputSettings.reason = 'This Gateway does not offer Best rendering.'
+        return {
+          ok: true,
+          reset: true,
+          re_paired: true,
+          binding: {
+            bound: true,
+            origin: 'https://same-gateway.example',
+            configured_origin: 'https://same-gateway.example',
+            matches_configured_gateway: true,
+            repaired_from: null,
+          },
+        }
+      },
+    })
+    try {
+      const repairBtn = [...sameOriginMismatch.host.querySelectorAll('button')]
+        .find(b => /Re-pair Gateway/i.test(b.textContent || ''))
+      assert.ok(repairBtn, 'same-origin identity mismatch surfaces a Re-pair Gateway button')
+      repairBtn!.click()
+      await flush()
+      assert.deepEqual(sameOriginMismatch.posts, [{ path: PRIVATE_FLEET_BINDING_RESET, body: {} }])
+      assert.match(sameOriginMismatch.host.textContent || '', /Re-paired with the configured Gateway/)
+    } finally { sameOriginMismatch.unmount() }
   })
 
   test('unreadable job numbers are not shown and cannot be saved over the real ones', async () => {
@@ -358,7 +398,7 @@ describe('Performance & recovery', () => {
         get: async (path: string) => {
           if (path === CONCURRENCY) throw new Error('offline')
           if (path === MANUAL_REDO) return { enabled: false }
-          return { enabled: false, additional_credit_ceiling: null }
+          return { enabled: false }
         },
         put: async (path: string, body: any) => { saves.push({ path, body }); return body },
       }

@@ -135,7 +135,7 @@
         </div>
       </section>
 
-      <p class="rm-foot">Alerts on run finish / fail go to Telegram — enable it in Settings → Notifications on the desktop.</p>
+      <p class="rm-foot">Alerts on run finish / fail go to Telegram — enable it in Settings → Appearance on the desktop.</p>
     </template>
   </div>
 </template>

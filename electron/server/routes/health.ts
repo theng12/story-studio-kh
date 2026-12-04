@@ -3,7 +3,10 @@ import fs from 'fs/promises'
 import path from 'path'
 import { createRequire } from 'module'
 import * as pm from '../services/project-manager.js'
-import { listChatModels as listGenStudioChatModels } from '../lib/genstudio-client.js'
+import {
+  getGenStudioAdmissionFallbackStatus,
+  listChatModels as listGenStudioChatModels,
+} from '../lib/genstudio-client.js'
 import { getApiKey } from '../services/app-secrets-store.js'
 import { getGenStudioUrl } from '../services/app-settings.js'
 import { getSessionStats } from '../services/session-tracker.js'
@@ -209,14 +212,26 @@ router.get('/models', async (_req, res) => {
  */
 router.get('/gateway/status', async (_req, res) => {
   const url = await getGenStudioUrl()
+  const apiKey = await getApiKey('genstudio').catch(() => '')
+  const admission = getGenStudioAdmissionFallbackStatus(apiKey || undefined)
   try {
     const response = await fetch(`${url.trim().replace(/\/+$/, '')}/health`, { signal: AbortSignal.timeout(4_000) })
     // Only "did it answer" matters, and this runs every 20 s per client: a body
     // left unread holds its socket open with nothing draining it.
     await response.body?.cancel().catch(() => {})
-    res.json({ reachable: true, url })
+    res.json({
+      reachable: true,
+      url,
+      admissionFallback: admission.admissionFallback,
+      admissionFallbackReason: admission.admissionFallbackReason,
+    })
   } catch {
-    res.json({ reachable: false, url })
+    res.json({
+      reachable: false,
+      url,
+      admissionFallback: admission.admissionFallback,
+      admissionFallbackReason: admission.admissionFallbackReason,
+    })
   }
 })
 

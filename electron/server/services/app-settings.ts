@@ -1586,15 +1586,50 @@ export const GENSTUDIO_URL_KEY = 'genstudio_url'
  */
 export const DEFAULT_GENSTUDIO_URL = 'http://127.0.0.1:8787'
 
+function discoveredGatewayEndpointPath(): string {
+  return path.join(process.env.HOME || os.homedir(), '.kh', 'gateway-endpoint.json')
+}
+
+function parseDiscoveredGatewayUrl(rawJson: string): string | null {
+  try {
+    const parsed = JSON.parse(rawJson) as { url?: unknown }
+    if (typeof parsed?.url !== 'string' || !parsed.url.trim()) return null
+    const cleaned = normalizeServiceBaseUrl(parsed.url, 'Gateway')
+    return cleaned || null
+  } catch {
+    return null
+  }
+}
+
+async function readDiscoveredGatewayUrl(): Promise<string | null> {
+  try {
+    return parseDiscoveredGatewayUrl(await fs.readFile(discoveredGatewayEndpointPath(), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function readDiscoveredGatewayUrlSync(): string | null {
+  try {
+    return parseDiscoveredGatewayUrl(readFileSync(discoveredGatewayEndpointPath(), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 /**
  * GenStudio is intentionally configured separately from the local Hub. During
  * the parallel migration the loopback development API is the default; a later
  * production rollout can set the public HTTPS endpoint without changing any
  * Story Studio generation code.
+ *
+ * Resolution priority: explicit `genstudio_url` setting -> `~/.kh/gateway-endpoint.json`
+ * (`url`) -> `DEFAULT_GENSTUDIO_URL`.
  */
 export async function getGenStudioUrl(): Promise<string> {
   const v = await getAppSetting(GENSTUDIO_URL_KEY)
-  return typeof v === 'string' && v.trim() ? v.trim() : DEFAULT_GENSTUDIO_URL
+  if (typeof v === 'string' && v.trim()) return v.trim()
+  return (await readDiscoveredGatewayUrl()) ?? DEFAULT_GENSTUDIO_URL
 }
 
 /**
@@ -1607,10 +1642,11 @@ export function getGenStudioUrlSync(): string {
   try {
     const raw = JSON.parse(readFileSync(resolveAppSettingsPath(), 'utf8'))
     const v = raw?.[GENSTUDIO_URL_KEY]
-    return typeof v === 'string' && v.trim() ? v.trim() : DEFAULT_GENSTUDIO_URL
+    if (typeof v === 'string' && v.trim()) return v.trim()
   } catch {
-    return DEFAULT_GENSTUDIO_URL
+    // Fall through to endpoint discovery / default.
   }
+  return readDiscoveredGatewayUrlSync() ?? DEFAULT_GENSTUDIO_URL
 }
 
 export async function setGenStudioUrl(url: string): Promise<void> {

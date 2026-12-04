@@ -18,6 +18,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildRequireSession,
   hashPassword,
   verifyPassword,
   signSession,
@@ -175,5 +176,42 @@ describe('isOwnerRequest (owner-only Trash actions)', () => {
     assert.equal(isOwnerRequest({ headers: { cookie: cookie('someone') } }, auth), false)
     assert.equal(isOwnerRequest({ headers: { cookie: cookie('owner', 'b'.repeat(64)) } }, auth), false)
     assert.equal(isOwnerRequest({ headers: { cookie: cookie('owner') } }, { ...auth, session_secret: '' }), false)
+  })
+
+  test('allowOwnerWindow unblocks the Electron owner window in desktop mode without relaxing remote auth', () => {
+    let configuredAuth: typeof auth | undefined
+    const middleware = buildRequireSession(() => configuredAuth, {
+      allowLocalBypass: false,
+      allowOwnerWindow: true,
+    })
+
+    const run = (req: any) => {
+      let status = 200
+      let body: any = null
+      let nextCalled = false
+      middleware(
+        req,
+        {
+          status(code: number) { status = code; return this },
+          json(payload: any) { body = payload; return this },
+        },
+        () => { nextCalled = true },
+      )
+      return { status, body, nextCalled }
+    }
+
+    // Desktop mode (no auth configured): Electron window header succeeds; anonymous loopback gets 503.
+    assert.equal(run({ headers: { [OWNER_WINDOW_HEADER]: ownerWindowSecret() }, ip: '127.0.0.1' }).nextCalled, true)
+    const anonDesktop = run({ headers: {}, ip: '127.0.0.1' })
+    assert.equal(anonDesktop.nextCalled, false)
+    assert.equal(anonDesktop.status, 503)
+
+    // Server mode (auth configured): unauthenticated requests get 401, signed-in owner and window secret pass.
+    configuredAuth = auth
+    const anonServer = run({ headers: {}, ip: '127.0.0.1' })
+    assert.equal(anonServer.nextCalled, false)
+    assert.equal(anonServer.status, 401)
+    assert.equal(run({ headers: { cookie: cookie('owner') } }).nextCalled, true)
+    assert.equal(run({ headers: { [OWNER_WINDOW_HEADER]: ownerWindowSecret() } }).nextCalled, true)
   })
 })

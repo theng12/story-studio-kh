@@ -187,7 +187,12 @@ async function createWindow(port: number) {
   // loopback only (auth-session.ts `isOwnerRequest`); the page itself never sees it.
   mainWindow.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
     const url = new URL(details.url)
-    const own = ['127.0.0.1', 'localhost'].includes(url.hostname) && (url.pathname.startsWith('/api/trash/') || url.pathname.startsWith('/api/app-settings/server-mode/'))
+    const own = ['127.0.0.1', 'localhost'].includes(url.hostname) && (
+      url.pathname.startsWith('/api/trash/')
+      || url.pathname.startsWith('/api/app-settings/server-mode/')
+      || url.pathname === '/api/app-settings/private-final-render'
+      || url.pathname.startsWith('/api/app-settings/private-final-render/')
+    )
     callback({ requestHeaders: own ? { ...details.requestHeaders, [OWNER_WINDOW_HEADER]: ownerWindowSecret() } : details.requestHeaders })
   })
 
@@ -373,6 +378,7 @@ function buildMenu() {
     platform: process.platform,
     logsDir,
     quit: () => electronApp.quit(),
+    openSettings: () => navigateMainWindow('/settings'),
     showLogs: () => {
       try { fs.mkdirSync(logsDir, { recursive: true }) } catch {}
       void shell.openPath(logsDir)
@@ -393,7 +399,7 @@ function buildMenu() {
 const notifiedBatches = new Set<string>()
 const notifiedJobs = new Set<string>()
 
-function focusMainWindowToJobs(slug: string): void {
+function navigateMainWindow(target: string): void {
   if (!mainWindow) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
@@ -401,13 +407,16 @@ function focusMainWindowToJobs(slug: string): void {
   // Navigate in-place via the Nuxt router. Full-page-reload loses no
   // persisted state (projects, preferences live on disk) and is simpler
   // than adding a preload script for IPC-based route pushes.
-  const target = `/projects/${encodeURIComponent(slug)}/jobs`
   mainWindow.webContents
     .executeJavaScript(
       `try { window.location.assign(${JSON.stringify(target)}) } catch(e) {}`,
       true,
     )
     .catch(() => { /* renderer unavailable — window was closed */ })
+}
+
+function focusMainWindowToJobs(slug: string): void {
+  navigateMainWindow(`/projects/${encodeURIComponent(slug)}/jobs`)
 }
 
 function popNotification(

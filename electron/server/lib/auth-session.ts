@@ -229,6 +229,11 @@ export interface RequireSessionOptions {
   onKeyUsed?: (key: AutomationKeyRecord, peer: string) => void
   onKeyRejected?: (presented: string, peer: string, status: number) => void
   allowLocalBypass?: boolean
+  /**
+   * Allow the local Electron owner window (`x-story-owner` header matching the
+   * per-boot secret) even when server-mode credentials are not configured.
+   */
+  allowOwnerWindow?: boolean
 }
 
 /**
@@ -246,7 +251,7 @@ export interface RequireSessionOptions {
  */
 export function buildRequireSession(
   getAuth: () => ServerModeAuth | undefined,
-  { getKeys = () => [], onKeyUsed, onKeyRejected, allowLocalBypass = true }: RequireSessionOptions = {},
+  { getKeys = () => [], onKeyUsed, onKeyRejected, allowLocalBypass = true, allowOwnerWindow = false }: RequireSessionOptions = {},
 ) {
   return function requireSession(req: any, res: any, next: any): void {
     if (allowLocalBypass && req.skip_auth) return next()
@@ -274,6 +279,11 @@ export function buildRequireSession(
       }
       req.user = { username: auth?.username || '__automation__', via: 'automation_key', key_id: result.key.id }
       onKeyUsed?.(result.key, peer)
+      return next()
+    }
+
+    if (allowOwnerWindow && hasOwnerWindowHeader(req)) {
+      req.user = { username: auth?.username || '__owner__' }
       return next()
     }
 
@@ -314,13 +324,16 @@ const OWNER_WINDOW_SECRET = crypto.randomBytes(32).toString('base64url')
 /** For main.ts only: the header value its BrowserWindow sends. */
 export function ownerWindowSecret(): string { return OWNER_WINDOW_SECRET }
 
-export function isOwnerRequest(req: any, auth: ServerModeAuth | undefined): boolean {
+export function hasOwnerWindowHeader(req: any): boolean {
   const header = req.headers?.[OWNER_WINDOW_HEADER]
-  if (typeof header === 'string') {
-    const a = Buffer.from(header)
-    const b = Buffer.from(OWNER_WINDOW_SECRET)
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true
-  }
+  if (typeof header !== 'string') return false
+  const a = Buffer.from(header)
+  const b = Buffer.from(OWNER_WINDOW_SECRET)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+export function isOwnerRequest(req: any, auth: ServerModeAuth | undefined): boolean {
+  if (hasOwnerWindowHeader(req)) return true
   if (!auth?.session_secret || !auth.username) return false
   const payload = verifySession(parseCookieHeader(req.headers?.cookie, 'ssk_session') || '', auth.session_secret)
   return payload?.username === auth.username

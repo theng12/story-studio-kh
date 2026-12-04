@@ -71,7 +71,7 @@
 
         <p class="welcome-fineprint">
           Nothing is created until you press the button, and you can move your Library later in
-          Settings → Storage.
+          Settings → Files & maintenance.
         </p>
       </section>
 
