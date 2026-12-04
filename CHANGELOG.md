@@ -4,6 +4,11 @@ What's new in each release. Newest first. The ten most recent are here; older re
 
 ---
 
+## v1.4.423 — 2026-12-04
+
+- **Clearer Gateway Studio KH connections and settings diagnostics.** Settings → Connections now displays endpoint discovery source (`Saved setting`, `~/.kh/gateway-endpoint.json`, or localhost default), clearer status badges (`Connected`, `Offline`, `Paused`, `Unconfigured`), latency and next-step troubleshooting on **Test Connection**, non-silent `admissionFallback` capacity warnings, and an owner-gated **Reset Pairing** action.
+- **Voice Library metadata & live refresh, plus reliable Settings & Menus.** The Voice Picker now displays Gateway voice gender alongside language/provider/description/tags, searches gender terms cleanly, and bypasses cache on **Refresh** (`?fresh=1`) so Gateway metadata edits appear immediately. Also fixes `Performance & recovery` / `Default models` inline errors, Settings search/navigation routes, and app Quit/Preferences menu items.
+
 ## v1.4.422 — 2026-11-25
 
 - **Story Studio now checks for and installs signed updates on its own, behind the update hold.** The shipped app now carries Sparkle 2 with Story's own signed update feed and public key. Before checking or swapping the app, it takes Story's update hold with the private hold token so running work can settle first and queued jobs stay queued; if the hold is refused or work is not ready to pause, nothing is fetched and Story keeps working as usual. When there is nothing to install, the hold is released a moment later and queued work starts as usual. Once safe, it downloads the verified update, relaunches automatically, and picks up queued work again.
