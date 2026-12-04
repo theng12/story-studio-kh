@@ -48,6 +48,7 @@ const props = withDefaults(defineProps<{
   /** Published provider/engine identity, already resolved by the caller. */
   providerLabel?: string
   language?: string
+  gender?: string
   description?: string
   /** The model serving this voice. Shown when the list is not model-scoped. */
   modelName?: string
@@ -61,6 +62,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   providerLabel: '',
   language: '',
+  gender: '',
   description: '',
   modelName: '',
   previewAvailable: false,
@@ -77,8 +79,16 @@ defineEmits<{
   preview: []
 }>()
 
+function formatGender(value: string): string {
+  const code = value.trim().toLowerCase()
+  if (code === 'f' || code === 'female') return 'Female'
+  if (code === 'm' || code === 'male') return 'Male'
+  if (code === 'n' || code === 'neutral') return 'Neutral'
+  return ''
+}
+
 const metaParts = computed(() =>
-  [props.language, props.providerLabel, props.modelName].filter(Boolean))
+  [props.language, formatGender(props.gender), props.providerLabel, props.modelName].filter(Boolean))
 const saveTitle = computed(() => props.favourite ? 'Remove from your saved voices' : 'Save to your Gateway voices')
 </script>
 

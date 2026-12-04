@@ -113,6 +113,7 @@ export interface GenStudioVoice {
   id: string
   display_name: string
   language?: string
+  gender?: string
   description?: string
   provider?: string
   engine_id?: string
@@ -291,7 +292,9 @@ export function voiceSourceText(voice: Pick<GenStudioVoice, 'id' | 'provider' | 
 export function voiceMatchesQuery(voice: GenStudioVoice, rawQuery: string): boolean {
   const query = rawQuery.trim().toLowerCase()
   if (!query) return true
-  return [voice.display_name, voice.language, voice.description, voice.engine_name, voice.provider,
+  const genderCode = (voice.gender || '').trim().toLowerCase()
+  const genderWord = genderCode === 'f' ? 'female' : genderCode === 'm' ? 'male' : genderCode === 'n' ? 'neutral' : ''
+  return [voice.display_name, voice.language, voice.gender, genderWord, voice.description, voice.engine_name, voice.provider,
     ...(Array.isArray(voice.tags) ? voice.tags : []),
   ].filter(Boolean).join(' ').toLowerCase().includes(query)
 }
@@ -387,7 +390,7 @@ export function useGenStudioVoices() {
    * to decide — Story Studio must never work it out from `custom_voice_id` or a
    * name, the same way it never infers any other published fact.
    */
-  async function loadVoices(modelId: string, search = '', collection = ''): Promise<void> {
+  async function loadVoices(modelId: string, search = '', collection = '', fresh = false): Promise<void> {
     const revision = ++voiceLoadRevision
     if (!modelId.trim()) {
       // This IS the newest load, and it is already finished: a read left in
@@ -407,6 +410,7 @@ export function useGenStudioVoices() {
       query.set('model_id', modelId.trim())
       if (search.trim()) query.set('search', search.trim())
       if (collection.trim()) query.set('collection', collection.trim())
+      if (fresh) query.set('fresh', '1')
       const suffix = query.size ? `?${query.toString()}` : ''
       const data = await get<{ voices?: GenStudioVoice[] }>(
         `/app-settings/genstudio/voices${suffix}`,

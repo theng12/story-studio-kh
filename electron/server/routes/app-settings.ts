@@ -873,6 +873,7 @@ router.get('/app-settings/genstudio/voices', async (req, res) => {
       modelId,
       collection: queryText(req.query.collection),
       search: queryText(req.query.search),
+      fresh: req.query.fresh === '1' || req.query.fresh === 'true',
     })
     // GenStudio's model-scoped endpoint is authoritative. Keep one defensive
     // boundary check for rows that also publish their serving model: a row

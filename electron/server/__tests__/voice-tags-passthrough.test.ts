@@ -99,3 +99,33 @@ test('library rows carry tags, and carry nothing malformed', async () => {
   assert.equal(page.voices[1].tags, undefined, 'a library row with no tags publishes none')
   assert.deepEqual(page.voices[2].tags, ['kept'])
 })
+
+test('updated descriptions, gender, and tags force-refresh when fresh=true', async () => {
+  clearGenStudioCatalogCache()
+  stubGateway([{
+    id: 'voice-meta-1',
+    display_name: 'Meta Voice',
+    description: 'Initial tone',
+    gender: 'f',
+    tags: ['khmer'],
+  }])
+  const first = (await listVoicesSnapshot('meta-key-1')).value
+  assert.equal(first[0].description, 'Initial tone')
+  assert.equal(first[0].gender, 'f')
+
+  // Cached hit keeps old values until `fresh: true` is passed.
+  stubGateway([{
+    id: 'voice-meta-1',
+    display_name: 'Meta Voice',
+    description: 'Updated calm studio tone',
+    gender: 'n',
+    tags: ['khmer', 'story'],
+  }])
+  const cached = (await listVoicesSnapshot('meta-key-1')).value
+  assert.equal(cached[0].description, 'Initial tone')
+
+  const refreshed = (await listVoicesSnapshot('meta-key-1', { fresh: true })).value
+  assert.equal(refreshed[0].description, 'Updated calm studio tone')
+  assert.equal(refreshed[0].gender, 'n')
+  assert.deepEqual(refreshed[0].tags, ['khmer', 'story'])
+})

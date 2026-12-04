@@ -1717,6 +1717,7 @@ export interface GenStudioVoice {
   id: string
   display_name: string
   language?: string
+  gender?: string
   description?: string
   provider?: string
   engine_id?: string
@@ -5284,7 +5285,7 @@ function optionalCount(value: unknown): number | undefined {
  */
 export async function listVoicesSnapshot(
   apiKey: string,
-  options: { modelId?: string; collection?: string; search?: string; displayFallback?: boolean } = {},
+  options: { modelId?: string; collection?: string; search?: string; displayFallback?: boolean; fresh?: boolean } = {},
 ): Promise<GenStudioCatalogSnapshot<GenStudioVoice[]>> {
   const baseUrl = await getGenStudioUrl()
   const query = new URLSearchParams()
@@ -5292,50 +5293,55 @@ export async function listVoicesSnapshot(
   if (options.collection?.trim()) query.set('collection', options.collection.trim())
   if (options.search?.trim()) query.set('search', options.search.trim())
   const suffix = query.size ? `?${query.toString()}` : ''
-  return cachedCatalogSnapshot('voices', catalogCacheKey('voices', `${baseUrl}${suffix}`, apiKey), async () => {
-  const payload = await fetchRetryingJson(`${apiBase(baseUrl)}/v1/voices${suffix}`, apiKey)
-  // gateway-kh answers `{ voices, models }`; the old endpoint answered an array.
-  const rows = readCatalogRows(payload, 'voices')
-  if (!rows) throw new Error('The Gateway returned an invalid voice catalog')
-  return rows.map((value: any) => ({
-    id: typeof value?.id === 'string' ? value.id.trim() : '',
-    display_name: typeof value?.display_name === 'string' ? value.display_name.trim() : '',
-    language: optionalText(value?.language),
-    description: optionalText(value?.description),
-    provider: optionalText(value?.provider),
-    engine_id: optionalText(value?.engine_id),
-    engine_name: optionalText(value?.engine_name),
-    model_revision_id: optionalText(value?.model_revision_id),
-    model_family: optionalText(value?.model_family),
-    voice_tier: optionalText(value?.voice_tier),
-    voice_revision: optionalText(value?.voice_revision),
-    custom_voice_id: nullableText(value?.custom_voice_id),
-    public_voice_id: nullableText(value?.public_voice_id),
-    credits_per_1000_characters: optionalCount(value?.credits_per_1000_characters),
-    // `story_row` publishes this on every voice, so a voice on the owner's own
-    // Macs says `false` rather than leaving the customer to guess.
-    ...parseGenStudioChargeable(value),
-    output_format: optionalText(value?.output_format),
-    catalog_status: optionalText(value?.catalog_status),
-    quote_enabled: typeof value?.quote_enabled === 'boolean' ? value.quote_enabled : undefined,
-    generation_enabled: typeof value?.generation_enabled === 'boolean' ? value.generation_enabled : undefined,
-    preview_available: typeof value?.preview_available === 'boolean' ? value.preview_available : undefined,
-    preview_url: nullableText(value?.preview_url),
-    preview_text: nullableText(value?.preview_text),
-    preview_notice: nullableText(value?.preview_notice),
-    is_saved: typeof value?.is_saved === 'boolean' ? value.is_saved : undefined,
-    tts_model_id: nullableText(value?.tts_model_id),
-    tts_model_name: nullableText(value?.tts_model_name),
-    tags: Array.isArray(value?.tags)
-      ? value.tags.filter((t: any): t is string => typeof t === 'string' && !!t.trim()).map((t: string) => t.trim())
-      : undefined,
-  })).filter((voice: GenStudioVoice) => voice.id && voice.display_name)
-  }, { displayFallback: options.displayFallback, baseUrl, apiKey })
+  const key = catalogCacheKey('voices', `${baseUrl}${suffix}`, apiKey)
+  const load = async (): Promise<GenStudioVoice[]> => {
+    const payload = await fetchRetryingJson(`${apiBase(baseUrl)}/v1/voices${suffix}`, apiKey)
+    // gateway-kh answers `{ voices, models }`; the old endpoint answered an array.
+    const rows = readCatalogRows(payload, 'voices')
+    if (!rows) throw new Error('The Gateway returned an invalid voice catalog')
+    return rows.map((value: any) => ({
+      id: typeof value?.id === 'string' ? value.id.trim() : '',
+      display_name: typeof value?.display_name === 'string' ? value.display_name.trim() : '',
+      language: optionalText(value?.language),
+      gender: optionalText(value?.gender),
+      description: optionalText(value?.description),
+      provider: optionalText(value?.provider),
+      engine_id: optionalText(value?.engine_id),
+      engine_name: optionalText(value?.engine_name),
+      model_revision_id: optionalText(value?.model_revision_id),
+      model_family: optionalText(value?.model_family),
+      voice_tier: optionalText(value?.voice_tier),
+      voice_revision: optionalText(value?.voice_revision),
+      custom_voice_id: nullableText(value?.custom_voice_id),
+      public_voice_id: nullableText(value?.public_voice_id),
+      credits_per_1000_characters: optionalCount(value?.credits_per_1000_characters),
+      // `story_row` publishes this on every voice, so a voice on the owner's own
+      // Macs says `false` rather than leaving the customer to guess.
+      ...parseGenStudioChargeable(value),
+      output_format: optionalText(value?.output_format),
+      catalog_status: optionalText(value?.catalog_status),
+      quote_enabled: typeof value?.quote_enabled === 'boolean' ? value.quote_enabled : undefined,
+      generation_enabled: typeof value?.generation_enabled === 'boolean' ? value.generation_enabled : undefined,
+      preview_available: typeof value?.preview_available === 'boolean' ? value.preview_available : undefined,
+      preview_url: nullableText(value?.preview_url),
+      preview_text: nullableText(value?.preview_text),
+      preview_notice: nullableText(value?.preview_notice),
+      is_saved: typeof value?.is_saved === 'boolean' ? value.is_saved : undefined,
+      tts_model_id: nullableText(value?.tts_model_id),
+      tts_model_name: nullableText(value?.tts_model_name),
+      tags: Array.isArray(value?.tags)
+        ? value.tags.filter((t: any): t is string => typeof t === 'string' && !!t.trim()).map((t: string) => t.trim())
+        : undefined,
+    })).filter((voice: GenStudioVoice) => voice.id && voice.display_name)
+  }
+  return options.fresh
+    ? forceLiveCatalogSnapshot('voices', key, load, { baseUrl, apiKey })
+    : cachedCatalogSnapshot('voices', key, load, { displayFallback: options.displayFallback, baseUrl, apiKey })
 }
 
 export async function listVoices(
   apiKey: string,
-  options: { modelId?: string; collection?: string; search?: string } = {},
+  options: { modelId?: string; collection?: string; search?: string; fresh?: boolean } = {},
 ): Promise<GenStudioVoice[]> {
   return (await listVoicesSnapshot(apiKey, options)).value
 }

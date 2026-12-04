@@ -57,7 +57,7 @@
           type="button"
           class="btn btn-sm btn-secondary"
           :disabled="voicesLoading"
-          @click="loadGenStudioVoices"
+          @click="loadGenStudioVoices(true)"
         >{{ voicesLoading ? 'Loading…' : 'Refresh' }}</button>
         </div>
 
@@ -289,6 +289,7 @@ function rowProps(voice: GenStudioVoice) {
     favourite: voice.is_saved === true,
     providerLabel: voiceProviderText(voice),
     language: voice.language || '',
+    gender: voice.gender || '',
     description: voice.description || '',
     modelName: props.scopeToModel ? '' : (voice.tts_model_name || ''),
     previewAvailable: voice.preview_available === true,
@@ -343,7 +344,7 @@ const voiceCountLabel = computed(() => {
 })
 
 /** Re-read the whole voice list whenever the model selection changes. */
-async function loadGenStudioVoices() {
+async function loadGenStudioVoices(fresh = false) {
   if (props.scopeToModel && !props.ttsModelId) {
     voicesAttempted.value = false
     clearVoices()
@@ -357,6 +358,7 @@ async function loadGenStudioVoices() {
     props.scopeToModel ? props.ttsModelId : ALL_VOICES,
     '',
     voiceFilter.value === 'cloned' ? 'cloned' : '',
+    fresh,
   )
   // Every successful read is a chance to learn a name — including the selected
   // voice's, which is what this picker falls back on the next time the read

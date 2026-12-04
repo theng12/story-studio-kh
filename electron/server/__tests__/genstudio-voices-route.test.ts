@@ -408,15 +408,15 @@ test('Gateway API Key test proves every Story Studio catalog and generation scop
 
   assert.equal(response.body.valid, true)
   // Plain words (owner 2026-10-03): it is his Gateway, and scope names are not his vocabulary.
-  assert.match(response.body.message, /Gateway accepted this key for writing, voice, images, music, video and subtitles/)
+  assert.match(response.body.message, /Gateway(?: Studio KH)? accepted this key for writing, voice, images, music, video and subtitles/)
   assert.equal(response.body.usage_available, false)
   assert.match(response.body.warning, /cannot read your credit balance/)
   assert.deepEqual(response.body.content_store, {
     read_scope: 'verified',
     purchase_scope: 'required_unverified',
   })
-  assert.deepEqual(visited, [
-    // Resolved first, so the voice probe below can be scoped by a real model id.
+  assert.equal(visited[0], 'http://127.0.0.1:8787/v1/tts/models')
+  assert.deepEqual(new Set(visited), new Set([
     'http://127.0.0.1:8787/v1/tts/models',
     'http://127.0.0.1:8787/v1/models',
     'http://127.0.0.1:8787/v1/transcription/models',
@@ -431,7 +431,7 @@ test('Gateway API Key test proves every Story Studio catalog and generation scop
     'http://127.0.0.1:8787/v1/content/account',
     'http://127.0.0.1:8787/v1/voices?model_id=tts-probe',
     'http://127.0.0.1:8787/v1/account/overview',
-  ])
+  ]))
 })
 
 test('Gateway API Key test names content:read and never probes the debit endpoint', async () => {

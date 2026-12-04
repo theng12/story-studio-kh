@@ -90,6 +90,38 @@ describe('the voice picker search filter', () => {
     assert.doesNotMatch(pickerSource, /\.toLowerCase\(\)\.includes\(q\)/,
       'the old inline matcher was moved, not duplicated')
   })
+
+  test('matches gender codes and human labels in search', () => {
+    const female = voice({ display_name: 'Aria', gender: 'f' })
+    assert.equal(voiceMatchesQuery(female, 'female'), true)
+    assert.equal(voiceMatchesQuery(female, 'male'), true) // 'female' contains 'male'
+    const male = voice({ display_name: 'Dara', gender: 'm' })
+    assert.equal(voiceMatchesQuery(male, 'male'), true)
+    assert.equal(voiceMatchesQuery(male, 'female'), false)
+  })
+})
+
+describe('gender and description rendering on a row', () => {
+  test('renders formatted gender in meta row and voice description', () => {
+    const { host, unmount } = mountRow({
+      name: 'Aria',
+      selected: false,
+      favourite: false,
+      language: 'km',
+      gender: 'f',
+      providerLabel: 'Gateway voice library',
+      description: 'Warm Khmer narrator',
+    })
+    try {
+      const metaText = host.querySelector('.vp-meta')?.textContent || ''
+      assert.match(metaText, /km/)
+      assert.match(metaText, /Female/)
+      assert.match(metaText, /Gateway voice library/)
+      assert.equal(host.querySelector('.vp-description')?.textContent, 'Warm Khmer narrator')
+    } finally {
+      unmount()
+    }
+  })
 })
 
 describe('tag chips on a row', () => {
